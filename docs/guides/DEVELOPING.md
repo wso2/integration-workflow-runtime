@@ -31,7 +31,8 @@ make build
 ./build/workflow-engine start-dev --port 17233 --db-file data/dev.db --namespace orders --log-level info
 ```
 
-`--ip` (default `127.0.0.1`) and `--port` (default 7233; the other services take the next ports up to `--port`+10)
+`--ip` (default `127.0.0.1`) and `--port` (default 7233, above 300; the other services take the next ports up to
+`--port`+10, and each service's membership port sits 300 below its own: 6933–6936 and 6939 for 7233)
 set where it listens, `--db-file` keeps the data in a SQLite file instead of memory, `--namespace` adds namespaces
 besides `default` (repeatable) and `--log-level` defaults to `warn`. In a distribution, `bin/workflow-runtime dev`
 runs the same with the same flags.
@@ -114,7 +115,8 @@ Integrator.
 
 ## Dependencies
 
-- Temporal is bumped only in `engine/go.mod`, one minor version at a time.
+- Temporal is bumped in `engine/go.mod`, one minor version at a time, and `cli/go.mod` follows in the same change:
+  in workspace mode a lower CLI pin changes the engine's module graph. `tools/internal/temporalpin` fails when they differ.
 - A dependency with a fix Temporal has not released is raised with `go get <module>@<version>` in `engine/`.
 - An advisory whose fix does not build with Temporal goes in `third-party/vulnerability-exceptions.txt`, with the
   reason and when to remove it; `make vulncheck` then reports it as allowed and notes when it is no longer needed.
