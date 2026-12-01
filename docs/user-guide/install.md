@@ -26,10 +26,11 @@ The engine is a single static binary: no Java or other runtime is needed.
 
 2. Edit `conf/runtime.toml` ([Configure the runtime](configure.md)). Relative paths in it, such as
    `conf/certs/engine.crt`, resolve against this directory.
-3. Put the database password in the environment variable the file names:
+3. Put the database password in the environment variable the file names. `read -rs` asks for it without showing
+   it and keeps it out of your shell history; you can also load it from your secret store:
 
    ```bash
-   export WORKFLOW_DB_PASSWORD=<password>
+   read -rsp 'Database password: ' WORKFLOW_DB_PASSWORD && export WORKFLOW_DB_PASSWORD
    ```
 
 4. Start the runtime:

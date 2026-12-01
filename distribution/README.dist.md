@@ -15,9 +15,10 @@ Temporal server.
    using the [Temporal CLI](https://docs.temporal.io/cli) and a token with the `admin` role:
 
    ```bash
-   OPTS="--address workflow-runtime.example.com:7233 --tls-ca-path certs/engine-ca.pem --api-key $ADMIN_TOKEN"
-   temporal operator namespace create --namespace default --retention 720h $OPTS
-   temporal operator search-attribute create --namespace default --name WorkflowKind --type Keyword $OPTS
+   read -rsp 'Admin token: ' TEMPORAL_API_KEY && export TEMPORAL_API_KEY   # not shown, not in history or ps
+   export TEMPORAL_ADDRESS=workflow-runtime.example.com:7233 TEMPORAL_TLS_SERVER_CA_CERT_PATH=certs/engine-ca.pem
+   temporal operator namespace create --namespace default --retention 720h
+   temporal operator search-attribute create --namespace default --name WorkflowKind --type Keyword
    ```
 
 To try it on your own machine first, run `bin/workflow-runtime dev`: an in-memory engine with the `default`

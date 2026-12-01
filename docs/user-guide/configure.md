@@ -57,8 +57,12 @@ applies schema changes.
 Print the configuration the engine generates, with the password hidden:
 
 ```bash
-WORKFLOW_DB_PASSWORD=<password> bin/workflow-runtime render-config
+read -rsp 'Database password: ' WORKFLOW_DB_PASSWORD && export WORKFLOW_DB_PASSWORD
+bin/workflow-runtime render-config
 ```
+
+`read -rs` asks for the password without showing it and keeps it out of your shell history; you can also load it
+from your secret store.
 
 The engine checks every key before it starts. Unknown keys (usually typos), invalid ports, missing files and unset
 `$env{}` variables stop it with a message naming the key.
@@ -66,8 +70,7 @@ The engine checks every key before it starts. Unknown keys (usually typos), inva
 ## Start the engine
 
 ```bash
-export WORKFLOW_DB_PASSWORD=<password>
-bin/workflow-runtime
+bin/workflow-runtime          # with WORKFLOW_DB_PASSWORD exported as above
 ```
 
 `workflow-runtime` works from the runtime's directory, so relative paths in `runtime.toml` resolve against it. File paths on the command line, such as `--db-file`

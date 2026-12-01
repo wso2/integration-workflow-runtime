@@ -141,8 +141,8 @@ named by `subjectClaim`).
 With the Temporal CLI and a token from your provider:
 
 ```bash
-temporal operator namespace list --address engine.example.com:7233 \
-  --tls-ca-path ca.pem --api-key "$TOKEN"
+read -rsp 'Token: ' TEMPORAL_API_KEY && export TEMPORAL_API_KEY   # not shown, not in history or ps
+temporal operator namespace list --address engine.example.com:7233 --tls-ca-path ca.pem
 ```
 
 A token that maps to no role gets `Request unauthorized`; the engine log says why (expired, wrong issuer, unknown

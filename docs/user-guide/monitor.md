@@ -34,6 +34,6 @@ Use the Integration Control Plane (ICP) to see integrations' workflows, their st
 works too, with a token that has `read` in the namespace:
 
 ```bash
-temporal workflow list --namespace orders --address engine.example.com:7233 \
-  --tls-ca-path ca.pem --api-key "$TOKEN"
+read -rsp 'Token: ' TEMPORAL_API_KEY && export TEMPORAL_API_KEY   # not shown, not in history or ps
+temporal workflow list --namespace orders --address engine.example.com:7233 --tls-ca-path ca.pem
 ```
