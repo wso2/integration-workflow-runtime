@@ -15,6 +15,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       is_prerelease: ${{ steps.version.outputs.is_prerelease }}
+      is_latest: ${{ steps.version.outputs.is_latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,13 @@ jobs:
             echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+          # A patch from an older release-X.Y.x line must not move "latest" back from a newer version.
+          highest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [[ "$version" != *-* && "$highest" == "v$version" ]]; then
+            echo "is_latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
           fi
 
   build:
@@ -88,6 +96,7 @@ jobs:
             dist/*.sigstore.json
           generate_release_notes: true
           prerelease: ${{ needs.version.outputs.is_prerelease }}
+          make_latest: ${{ needs.version.outputs.is_latest }}
 
   # Off until the repository variable WORKFLOW_RUNTIME_IMAGE names the image in WSO2's registry (for example
   # docker.wso2.com/wso2-workflow-runtime) and the secrets IMAGE_REGISTRY_USERNAME and IMAGE_REGISTRY_PASSWORD exist.
@@ -119,7 +128,7 @@ jobs:
           REGISTRY_USERNAME: ${{ secrets.IMAGE_REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.IMAGE_REGISTRY_PASSWORD }}
         run: echo "$REGISTRY_PASSWORD" | docker login "${IMAGE%%/*}" --username "$REGISTRY_USERNAME" --password-stdin
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       # A substituted base image would otherwise be signed as ours.
       - name: Verify the base image
         run: |
@@ -146,8 +155,8 @@ jobs:
       - name: Tag the signed image
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
-          IS_PRERELEASE: ${{ needs.version.outputs.is_prerelease }}
+          IS_LATEST: ${{ needs.version.outputs.is_latest }}
         run: |
           tags=(--tag "$IMAGE:$VERSION")
-          if [[ "$IS_PRERELEASE" == "false" ]]; then tags+=(--tag "$IMAGE:latest"); fi
+          if [[ "$IS_LATEST" == "true" ]]; then tags+=(--tag "$IMAGE:latest"); fi
           docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"
