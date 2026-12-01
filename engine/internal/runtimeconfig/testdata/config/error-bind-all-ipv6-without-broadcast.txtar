@@ -1,0 +1,8 @@
+-- runtime.toml --
+[engine]
+bindAddress = "::"
+[database]
+type = "sqlite"
+inMemory = true
+-- error --
+invalid runtime configuration: engine.broadcastAddress is required when engine.bindAddress is ::

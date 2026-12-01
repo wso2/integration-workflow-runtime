@@ -23,6 +23,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"os"
@@ -310,5 +311,121 @@ func TestJWTNeedsTLSAndProtectedInternalPorts(t *testing.T) {
 		if _, err := parse([]byte(toml), noEnv); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestLogFile(t *testing.T) {
+	if l := mustParseRuntime(t, sqliteDB).Temporal.Log; !l.Stdout || l.OutputFile != "" {
+		t.Errorf("default log = %+v", l)
+	}
+	l := mustParseRuntime(t, "[engine]\nlogFile = \"logs/engine.log\"\n"+sqliteDB).Temporal.Log
+	if l.Stdout || l.OutputFile != "logs/engine.log" || l.Level != "info" {
+		t.Errorf("file log = %+v", l)
+	}
+}
+
+func TestBroadcastAddressAuto(t *testing.T) {
+	t.Parallel()
+	ipnet := func(s string) net.Addr { ip, n, _ := net.ParseCIDR(s); n.IP = ip; return n }
+	addrsOf := func(list []net.Addr, err error) func() ([]net.Addr, error) {
+		return func() ([]net.Addr, error) { return list, err }
+	}
+	toml := []byte("[engine]\nbindAddress = \"0.0.0.0\"\nbroadcastAddress = \"auto\"\n" + sqliteDB)
+	for addrs, want := range map[string]struct {
+		list []net.Addr
+		ip   string
+	}{
+		"ipv4": {[]net.Addr{ipnet("127.0.0.1/8"), ipnet("fe80::1/64"), ipnet("10.1.2.3/16")}, "10.1.2.3"},
+		"ipv6": {[]net.Addr{ipnet("127.0.0.1/8"), ipnet("2001:db8::5/64")}, "2001:db8::5"},
+	} {
+		rt, err := parseOn(toml, noEnv, addrsOf(want.list, nil))
+		if err != nil {
+			t.Fatalf("%s: %v", addrs, err)
+		}
+		if got := rt.Temporal.Global.Membership.BroadcastAddress; got != want.ip {
+			t.Errorf("%s: broadcast = %q, want %q", addrs, got, want.ip)
+		}
+	}
+	loopback := addrsOf([]net.Addr{ipnet("127.0.0.1/8")}, nil)
+	if _, err := parseOn(toml, noEnv, loopback); err == nil || !strings.Contains(err.Error(), "no non-loopback address") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := parseOn(toml, noEnv, addrsOf(nil, errors.New("boom"))); err == nil {
+		t.Error("an interface error was ignored")
+	}
+	if _, err := parse([]byte("[engine]\nbroadcastAddress = \"runtime\"\n"+sqliteDB), noEnv); err == nil ||
+		!strings.Contains(err.Error(), `must be an IP address or "auto"`) {
+		t.Errorf("hostname: err = %v", err)
+	}
+}
+
+func TestDev(t *testing.T) {
+	rt, err := Dev(DevOptions{IP: "127.0.0.1", Port: 8233, LogLevel: "warn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rt.Services, engineServices) || rt.Auth != nil {
+		t.Errorf("services = %v, auth = %v", rt.Services, rt.Auth)
+	}
+	c := rt.Temporal
+	if c.Services["frontend"].RPC.GRPCPort != 8233 || c.Services["history"].RPC.GRPCPort != 8234 ||
+		c.Services["frontend"].RPC.HTTPPort != 0 || c.Log.Level != "warn" {
+		t.Errorf("services = %+v, log = %+v", c.Services, c.Log)
+	}
+	if db := c.Persistence.DataStores[defaultStore].SQL; db.PluginName != "sqlite" || db.ConnectAttributes["mode"] != "memory" {
+		t.Errorf("in-memory store = %+v", db)
+	}
+	file, err := Dev(DevOptions{IP: "127.0.0.1", Port: 7233, DBFile: "data/dev.db", LogLevel: "info"})
+	if err != nil || file.Temporal.Persistence.DataStores[defaultStore].SQL.DatabaseName != "data/dev.db" {
+		t.Fatalf("file store: %v, %v", file, err)
+	}
+	for _, ip := range []string{"0.0.0.0", "::"} {
+		all, err := Dev(DevOptions{IP: ip, Port: 7233, LogLevel: "info"})
+		if err != nil || net.ParseIP(all.Temporal.Global.Membership.BroadcastAddress) == nil {
+			t.Fatalf("every interface %s: %v, %v", ip, all, err)
+		}
+	}
+	if _, err := Dev(DevOptions{IP: "localhost", Port: 7233, LogLevel: "info"}); err == nil {
+		t.Error("a host name was accepted as the IP")
+	}
+	if _, err := Dev(DevOptions{IP: "127.0.0.1", Port: 70000, LogLevel: "info"}); err == nil {
+		t.Error("an invalid port was accepted")
+	}
+}
+
+func TestDevHTTPAPI(t *testing.T) {
+	for ip, extra := range map[string]string{"127.0.0.1": "", "192.0.2.1": "192.0.2.1:8243", "0.0.0.0": "auto"} {
+		rt, err := Dev(DevOptions{IP: ip, Port: 8233, LogLevel: "warn", HTTP: true})
+		if err != nil {
+			t.Fatalf("%s: %v", ip, err)
+		}
+		if port := rt.Temporal.Services["frontend"].RPC.HTTPPort; port != 8243 {
+			t.Errorf("%s: HTTP port = %d, want 8243", ip, port)
+		}
+		want := []string{"localhost:8243", "127.0.0.1:8243", "[::1]:8243"}
+		if extra == "auto" {
+			want = append(want, net.JoinHostPort(rt.Temporal.Global.Membership.BroadcastAddress, "8243"))
+		} else if extra != "" {
+			want = append(want, extra)
+		}
+		hosts, _ := rt.DynamicConfig[dynamicconfig.FrontendHTTPAllowedHosts.Key()].([]string)
+		if !slices.Equal(hosts, want) {
+			t.Errorf("%s: allowed hosts = %q, want %q", ip, hosts, want)
+		}
+		if _, err := dynamicconfig.ConvertWildcardStringListToRegexp(hosts); err != nil {
+			t.Errorf("%s: Temporal rejects the allowed hosts: %v", ip, err)
+		}
+	}
+}
+
+func TestMembershipPortsFitTheSQLSchemas(t *testing.T) {
+	ports := "[engine.ports]\nfrontend = 33233\nfrontendHttp = 33243\ninternalFrontend = 33236\nhistory = 33234\n" +
+		"matching = 33235\nworker = 33239\n"
+	_, err := parse([]byte(ports+"[database]\ntype = \"postgresql\"\nhost = \"db\"\n"), noEnv)
+	if err == nil || !strings.Contains(err.Error(), "engine.ports.history 33234: its membership port 32934 is above 32767") {
+		t.Fatalf("postgresql: err = %v", err)
+	}
+	if _, err := parse([]byte(ports+sqliteDB), noEnv); err != nil {
+		t.Fatalf("sqlite does not limit the port: %v", err)
 	}
 }
