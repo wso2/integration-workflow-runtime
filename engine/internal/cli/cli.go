@@ -171,6 +171,7 @@ func (c command) startDev(args []string) error {
 		"and their membership ports 300 lower (6933-6936 and 6939 for 7233)")
 	dbFile := flags.String("db-file", "", "keep the data in this SQLite file; in memory and lost on exit when empty")
 	logLevel := flags.String("log-level", "warn", "debug, info, warn or error")
+	httpAPI := flags.Bool("http", false, "also serve Temporal's HTTP API on port+10, without authorization")
 	var namespaces serviceList
 	flags.Var(&namespaces, "namespace", "namespace to create besides default, repeatable")
 	if err := flags.Parse(args); err != nil {
@@ -179,7 +180,8 @@ func (c command) startDev(args []string) error {
 		}
 		return err
 	}
-	rt, err := runtimeconfig.Dev(runtimeconfig.DevOptions{IP: *ip, Port: *port, DBFile: *dbFile, LogLevel: *logLevel})
+	rt, err := runtimeconfig.Dev(runtimeconfig.DevOptions{IP: *ip, Port: *port, DBFile: *dbFile, LogLevel: *logLevel,
+		HTTP: *httpAPI})
 	if err != nil {
 		return err
 	}
@@ -196,6 +198,10 @@ func (c command) startDev(args []string) error {
 	}
 	_, _ = fmt.Fprintf(c.stderr, "Development engine on %s:%d (namespaces %s; data %s; no TLS or authorization)\n",
 		*ip, *port, strings.Join(names, ", "), storage)
+	if *httpAPI {
+		_, _ = fmt.Fprintf(c.stderr, "HTTP API on port %d, without authorization: any web page you open can call it\n",
+			*port+10)
+	}
 	if addr := net.ParseIP(*ip); addr == nil || !addr.IsLoopback() {
 		_, _ = fmt.Fprintf(c.stderr, "WARNING: %s is not a loopback address, so anyone who can reach it can use this "+
 			"engine without authorization\n", *ip)

@@ -22,6 +22,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"go.temporal.io/server/common/dynamicconfig"
 )
 
 // DevOptions configure a development engine: every service, SQLite, no runtime.toml.
@@ -34,6 +36,8 @@ type DevOptions struct {
 	DBFile string
 	// LogLevel is debug, info, warn or error.
 	LogLevel string
+	// HTTP also serves Temporal's HTTP API on Port+10, without authorization, for loopback Host headers only.
+	HTTP bool
 }
 
 // ClusterName is the name of the engine's single cluster, which namespaces created before start must name.
@@ -55,5 +59,36 @@ func Dev(o DevOptions) (*Runtime, error) {
 	} else {
 		b.WriteString("path = " + strconv.Quote(o.DBFile) + "\n")
 	}
-	return parse([]byte(b.String()), os.LookupEnv)
+	rt, err := parse([]byte(b.String()), os.LookupEnv)
+	if err != nil {
+		return nil, err
+	}
+	frontend := rt.Temporal.Services["frontend"]
+	if !o.HTTP {
+		// Off by default: any web page the developer opens can POST to an unauthenticated port on 127.0.0.1.
+		frontend.RPC.HTTPPort = 0
+		rt.Temporal.Services["frontend"] = frontend
+		return rt, nil
+	}
+	if rt.DynamicConfig == nil {
+		rt.DynamicConfig = dynamicconfig.StaticClient{}
+	}
+	rt.DynamicConfig[dynamicconfig.FrontendHTTPAllowedHosts.Key()] = devHTTPHosts(o.IP,
+		rt.Temporal.Global.Membership.BroadcastAddress, frontend.RPC.HTTPPort)
+	return rt, nil
+}
+
+// devHTTPHosts are the Host headers the dev HTTP API accepts: loopback names and the address it listens on, which
+// keeps DNS-rebinding pages from reading it back.
+func devHTTPHosts(ip, broadcast string, port int) []string {
+	p := strconv.Itoa(port)
+	hosts := []string{net.JoinHostPort("localhost", p), net.JoinHostPort("127.0.0.1", p), net.JoinHostPort("::1", p)}
+	listen := net.ParseIP(ip)
+	switch {
+	case listen.IsUnspecified():
+		hosts = append(hosts, net.JoinHostPort(broadcast, p))
+	case !listen.IsLoopback():
+		hosts = append(hosts, net.JoinHostPort(ip, p))
+	}
+	return hosts
 }

@@ -369,7 +369,7 @@ func TestDev(t *testing.T) {
 	}
 	c := rt.Temporal
 	if c.Services["frontend"].RPC.GRPCPort != 8233 || c.Services["history"].RPC.GRPCPort != 8234 ||
-		c.Services["frontend"].RPC.HTTPPort != 8243 || c.Log.Level != "warn" {
+		c.Services["frontend"].RPC.HTTPPort != 0 || c.Log.Level != "warn" {
 		t.Errorf("services = %+v, log = %+v", c.Services, c.Log)
 	}
 	if db := c.Persistence.DataStores[defaultStore].SQL; db.PluginName != "sqlite" || db.ConnectAttributes["mode"] != "memory" {
@@ -390,6 +390,31 @@ func TestDev(t *testing.T) {
 	}
 	if _, err := Dev(DevOptions{IP: "127.0.0.1", Port: 70000, LogLevel: "info"}); err == nil {
 		t.Error("an invalid port was accepted")
+	}
+}
+
+func TestDevHTTPAPI(t *testing.T) {
+	for ip, extra := range map[string]string{"127.0.0.1": "", "192.0.2.1": "192.0.2.1:8243", "0.0.0.0": "auto"} {
+		rt, err := Dev(DevOptions{IP: ip, Port: 8233, LogLevel: "warn", HTTP: true})
+		if err != nil {
+			t.Fatalf("%s: %v", ip, err)
+		}
+		if port := rt.Temporal.Services["frontend"].RPC.HTTPPort; port != 8243 {
+			t.Errorf("%s: HTTP port = %d, want 8243", ip, port)
+		}
+		want := []string{"localhost:8243", "127.0.0.1:8243", "[::1]:8243"}
+		if extra == "auto" {
+			want = append(want, net.JoinHostPort(rt.Temporal.Global.Membership.BroadcastAddress, "8243"))
+		} else if extra != "" {
+			want = append(want, extra)
+		}
+		hosts, _ := rt.DynamicConfig[dynamicconfig.FrontendHTTPAllowedHosts.Key()].([]string)
+		if !slices.Equal(hosts, want) {
+			t.Errorf("%s: allowed hosts = %q, want %q", ip, hosts, want)
+		}
+		if _, err := dynamicconfig.ConvertWildcardStringListToRegexp(hosts); err != nil {
+			t.Errorf("%s: Temporal rejects the allowed hosts: %v", ip, err)
+		}
 	}
 }
 

@@ -33,7 +33,7 @@ import (
 const ConfigEnv = "WORKFLOW_RUNTIME_CONFIG"
 
 const usageText = `usage: workflow-runtime [start] [--allow-no-auth] [--service <name>]...
-       workflow-runtime dev [--db-file <file>] [--namespace <name>]... [--port <port>] [--ip <address>]
+       workflow-runtime dev [--db-file <file>] [--namespace <name>]... [--port <port>] [--ip <address>] [--http]
        workflow-runtime render-config
        workflow-runtime version
 
