@@ -29,9 +29,18 @@ broadcastAddress = "auto"
 
 ## Run it
 
+Keep the database password in a file only you can read, not on the command line, where it would show in your
+shell history, in `ps` and in `docker inspect`. Create `workflow.env` with mode 600 and the line
+`WORKFLOW_DB_PASSWORD=<password>`:
+
+```bash
+install -m 600 /dev/null workflow.env
+"${EDITOR:-vi}" workflow.env
+```
+
 ```bash
 docker run -d --name workflow-runtime -p 7233:7233 \
-  -e WORKFLOW_DB_PASSWORD=<password> \
+  --env-file workflow.env \
   -v "$PWD/runtime.toml:/opt/wso2-workflow-runtime/conf/runtime.toml:ro" \
   -v "$PWD/certs:/opt/wso2-workflow-runtime/conf/certs:ro" \
   <image>:<version>
