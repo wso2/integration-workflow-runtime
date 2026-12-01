@@ -83,8 +83,10 @@ These are requirements, not suggestions. A change that misses one is not done.
    for the `integrator` scope; the Dependency validation workflow blocks the PR otherwise. `go.temporal.io` modules
    are reported without blocking until the one registry request for all of them is accepted.
 6. **Actions are pinned by commit SHA** with the version in a comment; Dependabot proposes the bumps.
-7. **Every new source file starts with the WSO2 license header** (`Copyright (c) <year>, WSO2 LLC.
-   (http://www.wso2.com).`, Apache 2.0). Files that adapt Temporal code also name Temporal's MIT copyright.
+7. **Every new source file starts with the Choreo Labs license header** (`Copyright (c) <year>, Choreo Labs LLC.
+   (https://choreolabs.com).`, then "Choreo Labs licenses this file to you under the Apache License, Version 2.0
+   ..."); a file that keeps changing over years gives the range `<first>-<last>`. Files that adapt Temporal code
+   also name Temporal's MIT copyright.
 8. **Commit messages and PR titles follow Conventional Commits** (below).
 
 ## Coding style

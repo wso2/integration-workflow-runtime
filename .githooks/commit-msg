@@ -37,13 +37,13 @@ fi
 missing_license=()
 while IFS= read -r -d '' file; do
     # The staged copy, not the working tree: that is what the commit records.
-    if ! git show ":$file" | sed -n '1,3p' | grep -q 'Copyright (c) [0-9]\{4\}, WSO2 LLC. (http://www.wso2.com).'; then
+    if ! git show ":$file" | sed -n '1,3p' | grep -q 'Copyright (c) [0-9]\{4\}\(-[0-9]\{4\}\)\?, Choreo Labs LLC. (https://choreolabs.com).'; then
         missing_license+=("$file")
     fi
 done < <(git diff --cached --name-only --diff-filter=A -z -- '*.go' '*.bal' '*.sh')
 
 if (( ${#missing_license[@]} > 0 )); then
-    printf 'The following new files are missing the WSO2 license header:\n' >&2
+    printf 'The following new files are missing the Choreo Labs license header:\n' >&2
     printf '  %s\n' "${missing_license[@]}" >&2
     exit 1
 fi
