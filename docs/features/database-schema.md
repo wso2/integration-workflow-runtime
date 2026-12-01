@@ -24,7 +24,12 @@ The databases are the ones `[database]` names (`name`, `visibilityName`); see
   uses, so the engine and its schema always come from one Temporal version.
 - Nodes started together take turns: each takes a lock in the database it prepares (PostgreSQL advisory lock, MySQL
   `GET_LOCK`), first the workflow database and then the visibility database. A node that stops releases the lock
-  with its connection.
+  with its connection. The lock is named after the database (`workflow-engine-schema:<database>`, hashed past
+  MySQL's 64 characters), since MySQL's locks are server-wide: a session working on another database does not block it.
+- A waiting node logs the lock and the ID of the session holding it once a minute, and gives up after 15 minutes with
+  an error that names both, so a session that never lets go stops the start instead of hanging it. If no other node
+  is preparing the schema, end that session (`KILL <id>` on MySQL, `SELECT pg_terminate_backend(<id>)` on
+  PostgreSQL) and start again.
 - A waiting node tries for the lock every half second instead of blocking in the lock call. A blocked call holds a
   transaction open, and PostgreSQL's `CREATE INDEX CONCURRENTLY` in the visibility schema waits for every open
   transaction in its database, so the two nodes would deadlock.
@@ -59,7 +64,7 @@ Refusing to skip a Temporal minor version on upgrade (Workflow Runtime 0.3), Cas
 | Test | Covers |
 |---|---|
 | `engine/internal/sqlschema/sqlschema_test.go` | Empty, current and older databases, databases the user cannot create, no maintenance database, an interrupted setup, every failure, the lock taken around each database's schema changes on its own session, a session that ends during a schema change or part-way through, a second MySQL connection refused |
-| `engine/internal/sqlschema/sqlschema_db_test.go` | On PostgreSQL and MySQL: three nodes starting together on new databases, then a second start; an interrupted setup; databases at schema 1.0 holding a namespace, a workflow and its visibility row, upgraded with the rows kept; a role limited to its two DBA-created databases; on PostgreSQL, a schema change running when the server ends its session is rolled back, the next node takes the lock, and the first node cannot run another statement on a new session; on MySQL, the session is killed, and the node cannot run another statement on a new one. Runs when `WORKFLOW_TEST_DB_PASSWORD` is set; CI runs the whole package in the PostgreSQL smoke job |
+| `engine/internal/sqlschema/sqlschema_db_test.go` | On PostgreSQL and MySQL: three nodes starting together on new databases, then a second start; an interrupted setup; databases at schema 1.0 holding a namespace, a workflow and its visibility row, upgraded with the rows kept; a role limited to its two DBA-created databases; on PostgreSQL, a schema change running when the server ends its session is rolled back, the next node takes the lock, and the first node cannot run another statement on a new session; on MySQL, the session is killed, and the node cannot run another statement on a new one. Runs on the databases `WORKFLOW_TEST_DATABASES` names (`postgresql mysql`, or one), with the password in `WORKFLOW_TEST_DB_PASSWORD`; CI runs the whole package in the PostgreSQL smoke job |
 | `engine/internal/runtimeconfig/testdata/config/*mysql-reserved*` | A MySQL reserved word as a database name, refused only when the engine manages the schema |
 | `engine/internal/cli/cli_test.go` | The schema prepared before the server starts, a failure stopping the start, `manageSchema = false` and `--config-file` skipping it |
 | `tests/ballerina` on PostgreSQL and MySQL | The suites start from empty databases with no schema step in the runner |

@@ -52,7 +52,9 @@ upgrades their schemas, so a new installation and an upgrade need no separate st
 On the first start the engine logs `Setting up Temporal's schema versioning` for each database. Later starts leave
 current databases alone and apply only the schema versions a newer engine brings. A start interrupted while
 setting up versioning is finished on the next start; nodes that start together take turns: each node takes a
-lock in each database it prepares, first the workflow database and then the visibility database. Workflows that are running when you upgrade continue on the new engine; every pull
+lock in each database it prepares, first the workflow database and then the visibility database. A node waits at
+most 15 minutes for another session's lock, then stops with the ID of that session; if no other node is
+preparing the schema, end that session and start again. Workflows that are running when you upgrade continue on the new engine; every pull
 request checks this with a workflow started on Temporal 1.30.9, the release before the engine's schema change.
 
 ## Amazon RDS and Aurora
@@ -88,7 +90,7 @@ manageSchema = false
 ```
 
 ```bash
-export SQL_PASSWORD='<password>'   # read by the tool, so the password stays out of the command line
+read -rsp 'DBA password: ' SQL_PASSWORD && export SQL_PASSWORD   # not shown, not in history or the command line
 sql() { bin/workflow-engine-sql --plugin postgres12 --ep db.example.com -p 5432 -u dba "$@"; }
 sql --db temporal create-database
 sql --db temporal_visibility create-database

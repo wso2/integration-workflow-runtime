@@ -36,7 +36,11 @@ import (
 	sqltool "go.temporal.io/server/tools/sql"
 )
 
-// testDBPasswordEnv enables these tests against the databases the Ballerina suites use (tests/engine/*.toml).
+// testDatabasesEnv names the running test databases these tests use ("postgresql mysql", or one of them); the
+// password alone is not enough, since the Docker runner always sets it, even when no database runs.
+const testDatabasesEnv = "WORKFLOW_TEST_DATABASES"
+
+// testDBPasswordEnv is the password of the databases the Ballerina suites use (tests/engine/*.toml).
 const testDBPasswordEnv = "WORKFLOW_TEST_DB_PASSWORD" //nolint:gosec // the variable name, not a credential
 
 // server is a test database server; admin can create databases and roles.
@@ -47,14 +51,34 @@ type server struct {
 
 func realServers(t *testing.T) []server {
 	t.Helper()
-	password, ok := os.LookupEnv(testDBPasswordEnv)
-	if !ok {
-		t.Skipf("%s is not set; start the test databases to run this", testDBPasswordEnv)
+	servers, err := selectServers(os.Getenv(testDatabasesEnv), os.Getenv(testDBPasswordEnv))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return []server{
-		{"postgres12", "postgres", "127.0.0.1:15432", "workflow", password},
-		{"mysql8", "mysql", "127.0.0.1:13306", "root", password},
+	if len(servers) == 0 {
+		t.Skipf("%s is not set; start the test databases and name them in it to run this", testDatabasesEnv)
 	}
+	return servers
+}
+
+// selectServers returns the test servers named in databases, a space-separated list of postgresql and mysql.
+func selectServers(databases, password string) ([]server, error) {
+	known := map[string]server{
+		"postgresql": {"postgres12", "postgres", "127.0.0.1:15432", "workflow", password},
+		"mysql":      {"mysql8", "mysql", "127.0.0.1:13306", "root", password},
+	}
+	var servers []server
+	for _, name := range strings.Fields(databases) {
+		s, ok := known[name]
+		if !ok {
+			return nil, fmt.Errorf("%s: unknown database %q (postgresql, mysql)", testDatabasesEnv, name)
+		}
+		if password == "" {
+			return nil, fmt.Errorf("%s names %s, but %s is not set", testDatabasesEnv, name, testDBPasswordEnv)
+		}
+		servers = append(servers, s)
+	}
+	return servers, nil
 }
 
 // stores returns a persistence configuration for this server with databases unique to the test.
@@ -406,7 +430,7 @@ func TestMySQLStopsWhenItsLockSessionEnds(t *testing.T) {
 				t.Fatal(err)
 			}
 			var id int64
-			if err := admin.QueryRow("SELECT IS_USED_LOCK(?)", lockName).Scan(&id); err != nil {
+			if err := admin.QueryRow("SELECT IS_USED_LOCK(?)", schemaLockName(cfg.DatabaseName)).Scan(&id); err != nil {
 				t.Fatal(err)
 			}
 			server.exec(t, admin, fmt.Sprintf("KILL %d", id))
@@ -425,6 +449,67 @@ func TestMySQLStopsWhenItsLockSessionEnds(t *testing.T) {
 			defer func() { _ = next.unlock() }()
 			if tables, err := next.ListTables(); err != nil || slices.Contains(tables, "after_loss") {
 				t.Fatalf("tables = %v, %v; want the change refused", tables, err)
+			}
+		})
+	}
+}
+
+func TestSelectServers(t *testing.T) {
+	if s, err := selectServers("", ""); err != nil || len(s) != 0 {
+		t.Errorf("none named: %v, %v", s, err)
+	}
+	if s, err := selectServers("mysql", "pw"); err != nil || len(s) != 1 || s[0].driver != "mysql" {
+		t.Errorf("mysql: %v, %v", s, err)
+	}
+	if s, err := selectServers("postgresql mysql", "pw"); err != nil || len(s) != 2 {
+		t.Errorf("both: %v, %v", s, err)
+	}
+	if _, err := selectServers("oracle", "pw"); err == nil || !strings.Contains(err.Error(), `unknown database "oracle"`) {
+		t.Errorf("unknown database: %v", err)
+	}
+	if _, err := selectServers("postgresql", ""); err == nil || !strings.Contains(err.Error(), testDBPasswordEnv) {
+		t.Errorf("no password: %v", err)
+	}
+}
+
+func TestLockWaitNamesTheHolderAndTimesOut(t *testing.T) {
+	saved := lockTimeout
+	t.Cleanup(func() { lockTimeout = saved })
+	lockTimeout = 2 * time.Second
+	ownID := map[string]string{"postgres": "SELECT pg_backend_pid()", "mysql": "SELECT CONNECTION_ID()"}
+	for _, server := range realServers(t) {
+		t.Run(server.plugin, func(t *testing.T) {
+			cfg := *server.stores(t, server.admin, server.password).DataStores["default"].SQL
+			admin := server.open(t, "")
+			server.exec(t, admin, "CREATE DATABASE "+cfg.DatabaseName)
+			first, err := openSession(&cfg, log.NewNoopLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer first.Close()
+			if err := first.lock(log.NewNoopLogger()); err != nil {
+				t.Fatal(err)
+			}
+			var id int64
+			if err := first.(*singleSession).db.QueryRow(ownID[server.driver]).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			next, err := openSession(&cfg, log.NewNoopLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer next.Close()
+			err = next.lock(log.NewNoopLogger())
+			want := fmt.Sprintf("another session (ID %d) has held the schema lock %q in database %s", id,
+				schemaLockName(cfg.DatabaseName), cfg.DatabaseName)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("second lock = %v, want %q", err, want)
+			}
+			if err := first.unlock(); err != nil {
+				t.Fatal(err)
+			}
+			if err := next.lock(log.NewNoopLogger()); err != nil {
+				t.Fatalf("lock after release = %v", err)
 			}
 		})
 	}

@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.temporal.io/server/common/config"
 	"go.temporal.io/server/common/log"
@@ -146,11 +147,11 @@ func newFakeServer() *fakeServer {
 // the schema statements.
 type fakeSession struct {
 	*fakeConn
-	statements [2]string
+	statements [3]string
 }
 
-func (f fakeSession) lock(log.Logger) error { return f.Exec(f.statements[0], lockName) }
-func (f fakeSession) unlock() error         { return f.Exec(f.statements[1], lockName) }
+func (f fakeSession) lock(log.Logger) error { return f.Exec(f.statements[0], schemaLockName(f.name)) }
+func (f fakeSession) unlock() error         { return f.Exec(f.statements[1], schemaLockName(f.name)) }
 
 func (s *fakeServer) openSession(cfg *config.SQL, logger log.Logger) (session, error) {
 	s.sessions = append(s.sessions, cfg)
@@ -409,5 +410,48 @@ func TestMySQLDialRefusesASecondConnection(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	if _, err := dial(context.Background(), l.Addr().String()); !errors.Is(err, errSessionEnded) {
 		t.Fatalf("second dial = %v, want %v", err, errSessionEnded)
+	}
+}
+
+func TestSchemaLockNameIsPerDatabaseAndFitsMySQL(t *testing.T) {
+	if got := schemaLockName("temporal"); got != "workflow-engine-schema:temporal" {
+		t.Errorf("short name = %q", got)
+	}
+	long := strings.Repeat("d", 64)
+	got := schemaLockName(long)
+	if len(got) > maxLockName || got == schemaLockName(long[:63]+"e") || !strings.HasPrefix(got, lockName+":") {
+		t.Errorf("long name = %q (%d characters), want a distinct hash within %d", got, len(got), maxLockName)
+	}
+	if schemaLockName("temporal") == schemaLockName("temporal_visibility") {
+		t.Error("two databases share a lock name")
+	}
+}
+
+func TestWaitForLockGivesUpWithADiagnostic(t *testing.T) {
+	savedRetry, savedTimeout := lockRetry, lockTimeout
+	t.Cleanup(func() { lockRetry, lockTimeout = savedRetry, savedTimeout })
+	lockRetry, lockTimeout = 0, 15*time.Minute
+	clock := time.Now()
+	tries := 0
+	w := lockWait{
+		try:  func() (int, error) { tries++; clock = clock.Add(time.Minute); return 0, nil },
+		name: "workflow-engine-schema:temporal", database: "temporal", hint: "end it with KILL <id>",
+		holder: func() string { return "42" },
+	}
+	err := waitForLock(log.NewNoopLogger(), w, func() time.Time { return clock })
+	if err == nil || !strings.Contains(err.Error(), `session (ID 42) has held the schema lock "workflow-engine-schema:temporal" `+
+		"in database temporal for 15m0s; end it with KILL <id>") {
+		t.Fatalf("err = %v", err)
+	}
+	if tries != 15 {
+		t.Errorf("tries = %d, want 15 (one a minute until the timeout)", tries)
+	}
+	w.try = func() (int, error) { return 1, nil }
+	if err := waitForLock(log.NewNoopLogger(), w, time.Now); err != nil {
+		t.Errorf("free lock: %v", err)
+	}
+	w.try = func() (int, error) { return 0, errors.New("connection reset") }
+	if err := waitForLock(log.NewNoopLogger(), w, time.Now); err == nil || err.Error() != "connection reset" {
+		t.Errorf("failing try: %v", err)
 	}
 }

@@ -20,13 +20,16 @@ package sqlschema
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
 	"path"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -62,17 +65,44 @@ var schemaDirs = map[string]string{
 	"mysql8":         "mysql/v8",
 }
 
-// lockStatements try for, and release, a lock held by the session that took it: per database on PostgreSQL, and
-// server-wide on MySQL, where a node holds it for one database at a time. The try returns 1 once the lock is taken.
-var lockStatements = map[string][2]string{
+// lockStatements try for, release, and find the holder of a lock held by the session that took it. The lock is
+// named after the database (schemaLockName), since MySQL's locks are server-wide; PostgreSQL's advisory locks are also
+// per database. The try returns 1 once the lock is taken; the holder query returns the holding session's ID or NULL.
+var lockStatements = map[string][3]string{
 	"postgresql/v12": {"SELECT CASE WHEN pg_try_advisory_lock(hashtext($1)) THEN 1 ELSE 0 END",
-		"SELECT pg_advisory_unlock(hashtext($1))"},
-	"mysql/v8": {"SELECT GET_LOCK(?, 0)", "SELECT RELEASE_LOCK(?)"},
+		"SELECT pg_advisory_unlock(hashtext($1))",
+		// A bigint advisory key is stored as its high (classid) and low (objid) 32 bits, with objsubid 1.
+		"SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND " +
+			"database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND " +
+			"(classid::bigint << 32 | objid::bigint) = hashtext($1)::bigint LIMIT 1"},
+	"mysql/v8": {"SELECT GET_LOCK(?, 0)", "SELECT RELEASE_LOCK(?)", "SELECT IS_USED_LOCK(?)"},
+}
+
+// lockHints tell an operator how to find and end the session holding the lock.
+var lockHints = map[string]string{
+	"postgresql/v12": "if no other node is preparing the schema, end that session with SELECT pg_terminate_backend(<id>)",
+	"mysql/v8":       "if no other node is preparing the schema, end that session with KILL <id>",
 }
 
 // lockRetry is how long a node waits between tries for the lock. Waiting inside a lock call instead would hold a
 // transaction open, and PostgreSQL's CREATE INDEX CONCURRENTLY in the holder's migration waits for it: a deadlock.
 var lockRetry = 500 * time.Millisecond
+
+// lockTimeout bounds the wait, so a session that holds the lock and never lets go stops the start with a diagnostic
+// instead of hanging it; lockReport is how often a waiting node logs who holds the lock.
+var lockTimeout, lockReport = 15 * time.Minute, time.Minute
+
+// maxLockName is MySQL's limit on a lock name's length.
+const maxLockName = 64
+
+// schemaLockName is the lock for one database's schema changes; a long database name is hashed to fit MySQL's limit.
+func schemaLockName(database string) string {
+	if name := lockName + ":" + database; len(name) <= maxLockName {
+		return name
+	}
+	sum := sha256.Sum256([]byte(database))
+	return lockName + ":" + hex.EncodeToString(sum[:20])
+}
 
 // conn is what Prepare needs from a database connection; Temporal's schema tool connection provides it.
 type conn interface {
@@ -239,7 +269,10 @@ type singleSession struct {
 	*sqltool.Connection
 	db         *sqlx.DB
 	release    func()
-	statements [2]string
+	statements [3]string
+	hint       string
+	// lockKey is the lock name of the session's database, and database its name.
+	lockKey, database string
 }
 
 // openSession connects through Temporal's schema tool, so the lock and the schema changes share one database session.
@@ -270,8 +303,9 @@ func openSession(cfg *config.SQL, logger log.Logger) (session, error) {
 		c.Close()
 		return nil, connectErr
 	}
-	return &singleSession{Connection: c, db: db, release: release,
-		statements: lockStatements[schemaDirs[cfg.PluginName]]}, nil
+	dir := schemaDirs[cfg.PluginName]
+	return &singleSession{Connection: c, db: db, release: release, statements: lockStatements[dir],
+		hint: lockHints[dir], lockKey: schemaLockName(cfg.DatabaseName), database: cfg.DatabaseName}, nil
 }
 
 func (s *singleSession) Close() {
@@ -280,28 +314,56 @@ func (s *singleSession) Close() {
 }
 
 func (s *singleSession) lock(logger log.Logger) error {
-	return waitForLock(logger, func() (taken int, err error) {
-		return taken, s.db.QueryRow(s.statements[0], lockName).Scan(&taken)
-	})
+	return waitForLock(logger, lockWait{
+		try: func() (taken int, err error) {
+			return taken, s.db.QueryRow(s.statements[0], s.lockKey).Scan(&taken)
+		},
+		holder: func() string {
+			var id sql.NullInt64
+			if err := s.db.QueryRow(s.statements[2], s.lockKey).Scan(&id); err != nil || !id.Valid {
+				return "unknown"
+			}
+			return strconv.FormatInt(id.Int64, 10)
+		},
+		name: s.lockKey, database: s.database, hint: s.hint,
+	}, time.Now)
 }
 
 func (s *singleSession) unlock() error {
-	_, err := s.db.Exec(s.statements[1], lockName)
+	_, err := s.db.Exec(s.statements[1], s.lockKey)
 	return err
 }
 
-// waitForLock tries for the lock until try reports it taken.
-func waitForLock(logger log.Logger, try func() (int, error)) error {
-	for waited := false; ; waited = true {
-		taken, err := try()
+// lockWait is one wait for a schema lock: how to try for it, who holds it, and what to tell the operator.
+type lockWait struct {
+	try                  func() (int, error)
+	holder               func() string
+	name, database, hint string
+}
+
+// waitForLock tries for the lock until try reports it taken, logging the holding session every lockReport, and gives
+// up after lockTimeout.
+func waitForLock(logger log.Logger, w lockWait, now func() time.Time) error {
+	start := now()
+	var reported time.Time
+	for {
+		taken, err := w.try()
 		if err != nil {
 			return err
 		}
 		if taken == 1 {
 			return nil
 		}
-		if !waited {
-			logger.Info("Waiting for another node to finish preparing the schema")
+		waited := now().Sub(start)
+		if waited >= lockTimeout {
+			return fmt.Errorf("another session (ID %s) has held the schema lock %q in database %s for %s; %s, and "+
+				"start again", w.holder(), w.name, w.database, waited.Round(time.Second), w.hint)
+		}
+		if reported.IsZero() || now().Sub(reported) >= lockReport {
+			reported = now()
+			logger.Info("Waiting for another node to finish preparing the schema", tag.NewStringTag("lock", w.name),
+				tag.NewStringTag("database", w.database), tag.NewStringTag("holder-session", w.holder()),
+				tag.NewDurationTag("waited", waited.Round(time.Second)), tag.NewDurationTag("timeout", lockTimeout))
 		}
 		time.Sleep(lockRetry)
 	}
