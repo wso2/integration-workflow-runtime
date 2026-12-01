@@ -26,6 +26,9 @@ The databases are the ones `[database]` names (`name`, `visibilityName`); see
   `GET_LOCK`), first the workflow database and then the visibility database. A node that stops releases the lock
   with its connection. The lock is named after the database (`workflow-engine-schema:<database>`, hashed past
   MySQL's 64 characters), since MySQL's locks are server-wide: a session working on another database does not block it.
+- The lock belongs to a database session, so with schema management on the engine must reach the database directly or
+  through a session-pooling proxy. Behind PgBouncer in transaction pooling mode, the lock's server connection goes
+  back to the pool and two nodes could change the schema at once.
 - A waiting node logs the lock and the ID of the session holding it once a minute, and gives up after 15 minutes with
   an error that names both, so a session that never lets go stops the start instead of hanging it. If no other node
   is preparing the schema, end that session (`KILL <id>` on MySQL, `SELECT pg_terminate_backend(<id>)` on

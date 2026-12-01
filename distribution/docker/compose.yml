@@ -9,12 +9,14 @@ services:
       POSTGRES_USER: workflow
       POSTGRES_PASSWORD: workflow-try-out
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U workflow"]
+      # Over TCP: the image's first-start server listens on the socket only, so a socket check passes too early.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "workflow"]
       interval: 5s
       retries: 20
   runtime:
     image: ${WORKFLOW_RUNTIME_IMAGE:-wso2-workflow-runtime:0.1.0-SNAPSHOT}
     command: ["--allow-no-auth"]
+    restart: on-failure
     environment:
       WORKFLOW_DB_PASSWORD: workflow-try-out
     volumes:

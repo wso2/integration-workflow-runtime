@@ -38,10 +38,10 @@ upgrades their schemas, so a new installation and an upgrade need no separate st
    CREATE USER workflow WITH PASSWORD '<password>';
    CREATE DATABASE temporal OWNER workflow;
    CREATE DATABASE temporal_visibility OWNER workflow;
-   -- MySQL (either way; with these grants alone, create the databases yourself)
-   CREATE USER 'workflow'@'%' IDENTIFIED BY '<password>';
-   GRANT ALL PRIVILEGES ON temporal.* TO 'workflow'@'%';
-   GRANT ALL PRIVILEGES ON temporal_visibility.* TO 'workflow'@'%';
+   -- MySQL (either way: these grants also let the runtime create the two databases, and nothing else)
+   CREATE USER 'workflow'@'10.0.%' IDENTIFIED BY '<password>';   -- the engine nodes' addresses, not '%'
+   GRANT ALL PRIVILEGES ON temporal.* TO 'workflow'@'10.0.%';
+   GRANT ALL PRIVILEGES ON temporal_visibility.* TO 'workflow'@'10.0.%';
    ```
 
    On MySQL, database names cannot be reserved words such as `order` (8.4's, and 8.0's such as `member`) when the
@@ -54,7 +54,8 @@ current databases alone and apply only the schema versions a newer engine brings
 setting up versioning is finished on the next start; nodes that start together take turns: each node takes a
 lock in each database it prepares, first the workflow database and then the visibility database. A node waits at
 most 15 minutes for another session's lock, then stops with the ID of that session; if no other node is
-preparing the schema, end that session and start again. Workflows that are running when you upgrade continue on the new engine; every pull
+preparing the schema, end that session and start again. The lock lives in a database session, so connect the
+engine to the database directly or through session pooling, not through PgBouncer's transaction pooling. Workflows that are running when you upgrade continue on the new engine; every pull
 request checks this with a workflow started on Temporal 1.30.9, the release before the engine's schema change.
 
 ## Amazon RDS and Aurora
@@ -92,7 +93,7 @@ manageSchema = false
 ```bash
 read -rsp 'DBA password: ' SQL_PASSWORD && export SQL_PASSWORD   # not shown, not in history or the command line
 sql() { bin/workflow-engine-sql --plugin postgres12 --ep db.example.com -p 5432 -u dba "$@"; }
-sql --db temporal create-database
+sql --db temporal create-database             # skip both when the databases exist
 sql --db temporal_visibility create-database
 sql --db temporal setup-schema -v 0.0
 sql --db temporal update-schema --schema-name postgresql/v12/temporal
@@ -100,8 +101,20 @@ sql --db temporal_visibility setup-schema -v 0.0
 sql --db temporal_visibility update-schema --schema-name postgresql/v12/visibility
 ```
 
-For MySQL use `--plugin mysql8`, port 3306 and the schema names `mysql/v8/temporal` and `mysql/v8/visibility`.
-With `manageSchema = false`, the engine refuses to start on a missing or outdated schema.
+On PostgreSQL the tables belong to the DBA's role, so give the runtime's user the rights to use them. Run this once
+in each of the two databases, as the role that applies the schemas; the default privileges cover the tables later
+upgrades add:
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO workflow;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO workflow;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO workflow;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO workflow;
+```
+
+For MySQL use `--plugin mysql8`, port 3306 and the schema names `mysql/v8/temporal` and `mysql/v8/visibility`; the
+grants on `temporal.*` and `temporal_visibility.*` already cover the tables. With `manageSchema = false`, the engine
+refuses to start on a missing or outdated schema.
 
 :::info
 With schema management on, database names may use letters, digits and underscores only, starting with a letter or

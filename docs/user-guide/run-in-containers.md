@@ -46,6 +46,12 @@ docker run -d --name workflow-runtime -p 7233:7233 \
   <image>:<version>
 ```
 
+The image runs as the distroless `nonroot` user (UID 65532), so it must be able to read the mounted private key. Give
+the key to that user rather than making it readable by everyone, for example
+`sudo chown 65532 certs/engine.key && sudo chmod 600 certs/engine.key`, or use your platform's secret store.
+That user cannot write inside `/opt/wso2-workflow-runtime`, so leave `logFile` unset: the engine logs to standard
+output, which `docker logs` and your platform collect.
+
 Arguments after the image are passed to `workflow-runtime`, for example `--allow-no-auth` when trying it out. An
 engine without authentication must not be reachable from other machines, so publish its port on loopback only:
 `-p 127.0.0.1:7233:7233`.
