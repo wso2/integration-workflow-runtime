@@ -35,17 +35,37 @@ import (
 
 type recordingLogger struct {
 	log.Logger
-	debug, errors []string
+	debug, errors, warns []string
 }
 
 func (r *recordingLogger) Debug(msg string, _ ...tag.Tag) { r.debug = append(r.debug, msg) }
 func (r *recordingLogger) Error(msg string, _ ...tag.Tag) { r.errors = append(r.errors, msg) }
+func (r *recordingLogger) Warn(msg string, _ ...tag.Tag)  { r.warns = append(r.warns, msg) }
+
+func TestQuietLoggerDowngradesExpectedWarnings(t *testing.T) {
+	rec := &recordingLogger{Logger: log.NewNoopLogger()}
+	q := newQuietLogger(rec)
+	q.Warn("HTTP API port has not been set. Nexus HTTP endpoints will not be available.")
+	q.Warn("Disk almost full")
+	if !slices.Equal(rec.debug, []string{"HTTP API port has not been set. Nexus HTTP endpoints will not be available."}) ||
+		!slices.Equal(rec.warns, []string{"Disk almost full"}) {
+		t.Fatalf("debug = %v, warns = %v", rec.debug, rec.warns)
+	}
+}
 
 func TestQuietLoggerDowngradesTransientStartupErrors(t *testing.T) {
 	rec := &recordingLogger{Logger: log.NewNoopLogger()}
 	clock := time.Now()
-	q := newQuietLogger(rec).(quietLogger)
+	q := newQuietLogger(rec)
 	q.now = func() time.Time { return clock }
+	// Before the services start (a long schema preparation) nothing is downgraded, and no time is used up.
+	q.Error("Queue reader unable to retrieve tasks", tag.Error(shard.ErrShardStatusUnknown))
+	if len(rec.debug) != 0 || len(rec.errors) != 1 {
+		t.Fatalf("before the grace period: debug = %v, errors = %v", rec.debug, rec.errors)
+	}
+	rec.errors = nil
+	clock = clock.Add(startupGrace + time.Minute)
+	q.startGrace()
 	q.Error("Queue reader unable to retrieve tasks", tag.Error(shard.ErrShardStatusUnknown))
 	q.Error("error fetching user data from parent", tag.Error(errors.New("Not enough hosts to serve the request")))
 	q.Error("Unable to call matching.PollWorkflowTaskQueue.", tag.Error(errors.New("context canceled")))
@@ -65,6 +85,7 @@ func TestQuietLoggerDowngradesTransientStartupErrors(t *testing.T) {
 func TestQuietLoggerKeepsTheCallersSourcePosition(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "engine.log")
 	l := newQuietLogger(log.NewZapLogger(log.BuildZapLogger(log.Config{Level: "debug", OutputFile: file})))
+	l.startGrace()
 	// Temporal builds component loggers with log.With, so those must keep the caller's position too.
 	with := log.With(l, tag.NewStringTag("component", "test"))
 	for _, q := range []log.Logger{l, with} {

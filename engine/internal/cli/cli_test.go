@@ -602,3 +602,29 @@ func TestNewLoggerLeavesStreamsAndURLsToZap(t *testing.T) {
 		}
 	}
 }
+
+func TestServeStartsTheLogGracePeriodAfterPreparation(t *testing.T) {
+	rt, err := runtimeconfig.Dev(runtimeconfig.DevOptions{IP: "127.0.0.1", Port: 7233, LogLevel: "warn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prepared quietLogger
+	var startedBeforePrepare, startedAtServer bool
+	c, _, _ := newTestCommand(&fakeServer{}, nil)
+	c.newServer = func([]string, ...temporal.ServerOption) (temporal.Server, error) {
+		startedAtServer = prepared.until.Load() != 0
+		return &fakeServer{}, nil
+	}
+	prepare := func(l log.Logger) error {
+		prepared = l.(quietLogger)
+		startedBeforePrepare = prepared.until.Load() != 0
+		return nil
+	}
+	if err := c.serve(&rt.Temporal, rt, rt.Services, false, true, prepare); err != nil {
+		t.Fatal(err)
+	}
+	if startedBeforePrepare || !startedAtServer {
+		t.Errorf("grace period started before preparation = %v, by the server's creation = %v; want false, true",
+			startedBeforePrepare, startedAtServer)
+	}
+}

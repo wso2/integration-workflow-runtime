@@ -274,6 +274,8 @@ func (c command) serve(cfg *config.Config, rt *runtimeconfig.Runtime, services [
 	if rt != nil && rt.DynamicConfig != nil {
 		opts = append(opts, temporal.WithDynamicConfigClient(rt.DynamicConfig))
 	}
+	// The grace period covers the services' start, not the schema preparation before it.
+	logger.startGrace()
 	server, err := c.newServer(services, opts...)
 	if err != nil {
 		return fmt.Errorf("unable to create the server: %w", err)

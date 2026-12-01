@@ -19,6 +19,7 @@ package cli
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.temporal.io/server/common/log"
@@ -44,20 +45,33 @@ type quietLogger struct {
 	log.Logger
 	// errors skips the frame Error adds, so the logged source position is the caller's; promoted methods add none.
 	errors log.Logger
-	until  time.Time
-	now    func() time.Time
+	// until is when the grace period ends, in Unix nanoseconds; 0 until startGrace. Derived loggers share it.
+	until *atomic.Int64
+	now   func() time.Time
 }
 
-func newQuietLogger(l log.Logger) log.Logger {
-	return wrapQuiet(l, time.Now().Add(startupGrace), time.Now)
+// newQuietLogger returns a logger whose grace period begins at startGrace, not before: schema preparation can
+// wait minutes for another node, and the services' start-up errors come only after it.
+func newQuietLogger(l log.Logger) quietLogger {
+	return wrapQuiet(l, new(atomic.Int64), time.Now)
 }
 
-func wrapQuiet(l log.Logger, until time.Time, now func() time.Time) quietLogger {
+func wrapQuiet(l log.Logger, until *atomic.Int64, now func() time.Time) quietLogger {
 	errs := l
 	if s, ok := l.(log.SkipLogger); ok {
 		errs = s.Skip(1)
 	}
 	return quietLogger{Logger: l, errors: errs, until: until, now: now}
+}
+
+// startGrace begins the grace period; call it as the services start.
+func (q quietLogger) startGrace() {
+	q.until.Store(q.now().Add(startupGrace).UnixNano())
+}
+
+func (q quietLogger) inGrace() bool {
+	until := q.until.Load()
+	return until != 0 && q.now().UnixNano() < until
 }
 
 // With keeps the logger underneath doing the tagging, as Temporal's generic wrapper would log its own position.
@@ -72,8 +86,23 @@ func (q quietLogger) Skip(extraSkip int) log.Logger {
 	return q
 }
 
+// expectedWarnings are warnings about settings the engine leaves off on purpose; they are logged at debug level.
+var expectedWarnings = []string{
+	"HTTP API port has not been set", // dev mode keeps the HTTP API off unless --http asks for it
+}
+
+func (q quietLogger) Warn(msg string, tags ...tag.Tag) {
+	for _, w := range expectedWarnings {
+		if strings.HasPrefix(msg, w) {
+			q.errors.Debug(msg, tags...)
+			return
+		}
+	}
+	q.errors.Warn(msg, tags...)
+}
+
 func (q quietLogger) Error(msg string, tags ...tag.Tag) {
-	if q.now().Before(q.until) && transient(tags) {
+	if q.inGrace() && transient(tags) {
 		q.errors.Debug(msg, tags...)
 		return
 	}
