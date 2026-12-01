@@ -15,7 +15,8 @@
 // under the License.
 
 // Package launcher is the workflow-runtime command: it finds the runtime's home from its own location, works from
-// there so relative paths in runtime.toml resolve against it, and hands the command to workflow-engine.
+// there so relative paths in runtime.toml resolve against it (file flags stay relative to the caller), and hands the
+// command to workflow-engine.
 package launcher
 
 import (
@@ -24,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -68,6 +70,7 @@ func run(version string, args []string, executable func() (string, error), geten
 		// Relative to where the caller ran the command, not to the home it changes to.
 		config = abs
 	}
+	rest = absolutePaths(rest)
 	var engineArgs []string
 	switch command {
 	case "start", "render-config":
@@ -94,6 +97,37 @@ func run(version string, args []string, executable func() (string, error), geten
 		return 1
 	}
 	return code
+}
+
+// pathFlags name the engine flags that take a file, which must not resolve against the home after the chdir.
+var pathFlags = []string{"runtime-config", "config-file", "db-file"}
+
+// absolutePaths makes the file arguments of pathFlags absolute against the caller's directory.
+func absolutePaths(args []string) []string {
+	out := slices.Clone(args)
+	for i := 0; i < len(out); i++ {
+		if out[i] == "--" {
+			break
+		}
+		name, value, inline := strings.Cut(strings.TrimLeft(out[i], "-"), "=")
+		if !strings.HasPrefix(out[i], "-") || !slices.Contains(pathFlags, name) {
+			continue
+		}
+		if inline {
+			out[i] = out[i][:len(out[i])-len(value)] + absolute(value)
+		} else if i+1 < len(out) {
+			i++
+			out[i] = absolute(out[i])
+		}
+	}
+	return out
+}
+
+func absolute(path string) string {
+	if abs, err := filepath.Abs(path); err == nil && path != "" {
+		return abs
+	}
+	return path
 }
 
 // homeDir is the directory above the one holding this executable, with symbolic links resolved.

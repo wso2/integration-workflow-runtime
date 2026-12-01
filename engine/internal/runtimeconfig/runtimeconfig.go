@@ -240,7 +240,7 @@ func decodeTable(k *koanf.Koanf, table string, target any) error {
 func (s *settings) applyDefaults() {
 	e, d := &s.Engine, &s.Database
 	e.BindAddress = withDefault(e.BindAddress, "127.0.0.1")
-	if e.BroadcastAddress == "" && e.BindAddress != "0.0.0.0" {
+	if e.BroadcastAddress == "" && !net.ParseIP(e.BindAddress).IsUnspecified() {
 		e.BroadcastAddress = e.BindAddress
 	}
 	e.LogLevel = withDefault(e.LogLevel, "info")
@@ -281,7 +281,7 @@ func (s *settings) validate() error {
 	}
 	switch {
 	case e.BroadcastAddress == "":
-		problems = append(problems, "engine.broadcastAddress is required when engine.bindAddress is 0.0.0.0")
+		problems = append(problems, "engine.broadcastAddress is required when engine.bindAddress is "+e.BindAddress)
 	// A broadcast address copied from an invalid bind address is reported once, as the bind address.
 	case net.ParseIP(e.BroadcastAddress) == nil && e.BroadcastAddress != e.BindAddress:
 		problems = append(problems, fmt.Sprintf(`engine.broadcastAddress %q must be an IP address or "auto"`,

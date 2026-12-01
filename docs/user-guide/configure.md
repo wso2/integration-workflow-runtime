@@ -70,7 +70,8 @@ export WORKFLOW_DB_PASSWORD=<password>
 bin/workflow-runtime
 ```
 
-`workflow-runtime` works from the runtime's directory, so relative paths in `runtime.toml` resolve against it. See
+`workflow-runtime` works from the runtime's directory, so relative paths in `runtime.toml` resolve against it. File paths on the command line, such as `--db-file`
+and `--runtime-config`, resolve against the directory you run the command in. See
 [Install the runtime](install.md) for the commands and for running it as a service.
 
 Without `[engine.auth]` the engine refuses to start. For development on your own machine, use development mode

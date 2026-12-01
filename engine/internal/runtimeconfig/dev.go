@@ -18,6 +18,7 @@ package runtimeconfig
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ const ClusterName = clusterName
 func Dev(o DevOptions) (*Runtime, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[engine]\nbindAddress = %q\nlogLevel = %q\n", o.IP, o.LogLevel)
-	if o.IP == "0.0.0.0" {
+	if net.ParseIP(o.IP).IsUnspecified() {
 		// Every interface still needs one address the services advertise to each other.
 		b.WriteString("broadcastAddress = \"auto\"\n")
 	}

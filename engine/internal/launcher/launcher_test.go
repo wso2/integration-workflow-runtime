@@ -77,6 +77,7 @@ func runLauncher(t *testing.T, env map[string]string, args ...string) (launched,
 }
 
 func TestLauncherCommands(t *testing.T) {
+	dir := t.TempDir()
 	for name, tt := range map[string]struct {
 		args []string
 		want []string
@@ -86,19 +87,41 @@ func TestLauncherCommands(t *testing.T) {
 		"start":         {[]string{"start", "--service", "frontend"}, []string{"start", "--runtime-config", "CONFIG", "--service", "frontend"}},
 		"render-config": {[]string{"render-config"}, []string{"render-config", "--runtime-config", "CONFIG"}},
 		"other":         {[]string{"start-dev", "--port", "8233"}, []string{"start-dev", "--port", "8233"}},
-		"dev":           {[]string{"dev", "--db-file", "data/dev.db"}, []string{"start-dev", "--db-file", "data/dev.db"}},
+		"dev":           {[]string{"dev", "--db-file", "data/dev.db"}, []string{"start-dev", "--db-file", "CALLER/data/dev.db"}},
+		"dev inline":    {[]string{"dev", "-db-file=dev.db"}, []string{"start-dev", "-db-file=CALLER/dev.db"}},
+		"start config":  {[]string{"start", "--runtime-config", "x.toml"}, []string{"start", "--runtime-config", "CONFIG", "--runtime-config", "CALLER/x.toml"}},
+		"config file":   {[]string{"--config-file=t.yaml"}, []string{"start", "--runtime-config", "CONFIG", "--config-file=CALLER/t.yaml"}},
+		"absolute path": {[]string{"dev", "--db-file", "ABS"}, []string{"start-dev", "--db-file", "ABS"}},
+		"after --":      {[]string{"dev", "--", "--db-file", "dev.db"}, []string{"start-dev", "--", "--db-file", "dev.db"}},
 	} {
-		got, code, _ := runLauncher(t, nil, tt.args...)
-		home := filepath.Dir(filepath.Dir(got.engine))
-		want := slices.Clone(tt.want)
-		for i, a := range want {
-			if a == "CONFIG" {
-				want[i] = filepath.Join(home, "conf", "runtime.toml")
+		t.Run(name, func(t *testing.T) {
+			// Every run leaves the process in its home, so each case starts from the caller's directory again.
+			t.Chdir(dir)
+			caller, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		if !slices.Equal(got.args, want) || code != 3 {
-			t.Errorf("%s: engine arguments = %q (exit %d), want %q", name, got.args, code, want)
-		}
+			args := slices.Clone(tt.args)
+			for i, a := range args {
+				args[i] = strings.Replace(a, "ABS", filepath.Join(caller, "abs.db"), 1)
+			}
+			got, code, _ := runLauncher(t, nil, args...)
+			home := filepath.Dir(filepath.Dir(got.engine))
+			want := slices.Clone(tt.want)
+			for i, a := range want {
+				if a == "CONFIG" {
+					a = filepath.Join(home, "conf", "runtime.toml")
+				}
+				a = strings.Replace(a, "ABS", filepath.Join(caller, "abs.db"), 1)
+				if before, path, ok := strings.Cut(a, "CALLER/"); ok {
+					a = before + filepath.Join(caller, filepath.FromSlash(path))
+				}
+				want[i] = a
+			}
+			if !slices.Equal(got.args, want) || code != 3 {
+				t.Errorf("engine arguments = %q (exit %d), want %q", got.args, code, want)
+			}
+		})
 	}
 }
 
