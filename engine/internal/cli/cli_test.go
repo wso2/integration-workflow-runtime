@@ -566,6 +566,43 @@ func TestStartDevCreatesTheDatabaseDirectory(t *testing.T) {
 	}
 }
 
+func TestStartDevCreatesAPrivateDatabaseFile(t *testing.T) {
+	// The parent exists and others can enter it, so only the file's own mode protects the data.
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // a directory others can enter, on purpose
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "dev.db")
+	c, _, stderr := newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--db-file", db}); code != 0 {
+		t.Fatalf("exit code = %d, stderr = %s", code, stderr.String())
+	}
+	info, err := os.Stat(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("database file mode = %v, want 0600", info.Mode().Perm())
+	}
+	// An existing database keeps its content and mode.
+	if err := os.WriteFile(db, []byte("data"), 0o640); err != nil { //nolint:gosec // checking that the mode is kept
+		t.Fatal(err)
+	}
+	if err := os.Chmod(db, 0o640); err != nil { //nolint:gosec // checking that the mode is kept
+		t.Fatal(err)
+	}
+	c, _, stderr = newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--db-file", db}); code != 0 {
+		t.Fatalf("existing file: exit code = %d, stderr = %s", code, stderr.String())
+	}
+	if got, err := os.ReadFile(db); err != nil || string(got) != "data" {
+		t.Errorf("existing database = %q, %v", got, err)
+	}
+	if info, _ := os.Stat(db); runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
+		t.Errorf("existing database mode = %v, want it kept at 0640", info.Mode().Perm())
+	}
+}
+
 func TestStartDevErrors(t *testing.T) {
 	c, _, stderr := newTestCommand(&fakeServer{}, nil)
 	c.devNamespaces = func(config.Persistence, []string) error { return errors.New("disk full") }

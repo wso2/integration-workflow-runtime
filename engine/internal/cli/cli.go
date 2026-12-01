@@ -26,6 +26,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -190,6 +191,9 @@ func (c command) startDev(args []string) error {
 		if err := os.MkdirAll(filepath.Dir(*dbFile), 0o750); err != nil {
 			return fmt.Errorf("unable to create the directory of --db-file %s: %w", *dbFile, err)
 		}
+		if err := createPrivate(*dbFile); err != nil {
+			return fmt.Errorf("unable to create --db-file %s: %w", *dbFile, err)
+		}
 	}
 	names := append([]string{"default"}, namespaces...)
 	storage := "in memory"
@@ -213,6 +217,19 @@ func (c command) startDev(args []string) error {
 		return nil
 	}
 	return c.serve(&rt.Temporal, rt, rt.Services, false, true, prepare)
+}
+
+// createPrivate creates an empty file readable by its owner only, before SQLite would create it with the umask's mode;
+// SQLite gives the WAL and shared-memory files the database file's mode. An existing file keeps its mode.
+func createPrivate(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // the path the user named
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // serve checks the security settings, runs prepare, and starts Temporal's services; explicit is a --service list.
