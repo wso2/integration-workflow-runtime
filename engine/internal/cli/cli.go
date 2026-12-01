@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -136,6 +137,9 @@ func (c command) start(args []string) error {
 		}
 		return err
 	}
+	if err := noArguments(flags); err != nil {
+		return err
+	}
 	cfg, rt, err := loadConfig(*runtimeConfig, *configFile)
 	if err != nil {
 		return err
@@ -181,6 +185,9 @@ func (c command) startDev(args []string) error {
 		}
 		return err
 	}
+	if err := noArguments(flags); err != nil {
+		return err
+	}
 	rt, err := runtimeconfig.Dev(runtimeconfig.DevOptions{IP: *ip, Port: *port, DBFile: *dbFile, LogLevel: *logLevel,
 		HTTP: *httpAPI})
 	if err != nil {
@@ -200,8 +207,8 @@ func (c command) startDev(args []string) error {
 	if *dbFile != "" {
 		storage = "in " + *dbFile
 	}
-	_, _ = fmt.Fprintf(c.stderr, "Development engine on %s:%d (namespaces %s; data %s; no TLS or authorization)\n",
-		*ip, *port, strings.Join(names, ", "), storage)
+	_, _ = fmt.Fprintf(c.stderr, "Development engine on %s (namespaces %s; data %s; no TLS or authorization)\n",
+		net.JoinHostPort(*ip, strconv.Itoa(*port)), strings.Join(names, ", "), storage)
 	if *httpAPI {
 		_, _ = fmt.Fprintf(c.stderr, "HTTP API on port %d, without authorization: any web page you open can call it\n",
 			*port+10)
@@ -217,6 +224,15 @@ func (c command) startDev(args []string) error {
 		return nil
 	}
 	return c.serve(&rt.Temporal, rt, rt.Services, false, true, prepare)
+}
+
+// noArguments refuses arguments left after the flags: the flag package stops at the first one and would silently
+// ignore it and every flag after it, as in "--namespace a b --port 8233".
+func noArguments(flags *flag.FlagSet) error {
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q: every option is a -flag; repeat a flag for more values", flags.Arg(0))
+	}
+	return nil
 }
 
 // createPrivate creates an empty file readable by its owner only, before SQLite would create it with the umask's mode;
@@ -262,6 +278,14 @@ func (c command) serve(cfg *config.Config, rt *runtimeconfig.Runtime, services [
 	if !authorization.IsNoopAuthorizer(authorizer) && !hasInternalFrontend(cfg) {
 		return errors.New("an authorizer needs the internal frontend; add services.internal-frontend to the configuration")
 	}
+	if authorization.IsNoopAuthorizer(authorizer) && rt != nil {
+		// Without authorization the HTTP API must not answer a DNS-rebinding page, as in dev mode with --http.
+		rt.LimitHTTPHosts()
+		if ip := net.ParseIP(cfg.Services["frontend"].RPC.BindOnIP); !rt.Dev && (ip == nil || !ip.IsLoopback()) {
+			logger.Warn("The engine has no authorization and listens on a non-loopback address; anyone who can reach " +
+				"it can use it")
+		}
+	}
 	claimMapper, err := newClaimMapper(cfg, rt, logger)
 	if err != nil {
 		return fmt.Errorf("unable to create the claim mapper: %w", err)
@@ -305,6 +329,9 @@ func (c command) renderConfig(args []string) error {
 	flags.SetOutput(c.stderr)
 	runtimeConfig := flags.String("runtime-config", "", "the runtime's runtime.toml")
 	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if err := noArguments(flags); err != nil {
 		return err
 	}
 	if *runtimeConfig == "" {

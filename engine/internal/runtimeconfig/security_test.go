@@ -393,6 +393,29 @@ func TestDev(t *testing.T) {
 	}
 }
 
+func TestLimitHTTPHosts(t *testing.T) {
+	key := dynamicconfig.FrontendHTTPAllowedHosts.Key()
+	rt := mustParseRuntime(t, "[engine]\nbindAddress = \"10.0.0.5\"\n"+sqliteDB)
+	rt.LimitHTTPHosts()
+	want := []string{"localhost:7243", "127.0.0.1:7243", "[::1]:7243", "10.0.0.5:7243"}
+	if hosts, _ := rt.DynamicConfig[key].([]string); !slices.Equal(hosts, want) {
+		t.Errorf("allowed hosts = %q, want %q", hosts, want)
+	}
+	rt.DynamicConfig[key] = []string{"engine.example.com:7243"}
+	rt.LimitHTTPHosts()
+	if hosts, _ := rt.DynamicConfig[key].([]string); !slices.Equal(hosts, []string{"engine.example.com:7243"}) {
+		t.Errorf("a set list was replaced: %q", hosts)
+	}
+	off, err := Dev(DevOptions{IP: "127.0.0.1", Port: 7233, LogLevel: "warn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	off.LimitHTTPHosts()
+	if _, set := off.DynamicConfig[key]; set || !off.Dev {
+		t.Errorf("HTTP off: allowed hosts set = %v, dev = %v", set, off.Dev)
+	}
+}
+
 func TestDevHTTPAPI(t *testing.T) {
 	for ip, extra := range map[string]string{"127.0.0.1": "", "192.0.2.1": "192.0.2.1:8243", "0.0.0.0": "auto"} {
 		rt, err := Dev(DevOptions{IP: ip, Port: 8233, LogLevel: "warn", HTTP: true})

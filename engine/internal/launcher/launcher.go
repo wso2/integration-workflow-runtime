@@ -33,7 +33,8 @@ import (
 const ConfigEnv = "WORKFLOW_RUNTIME_CONFIG"
 
 const usageText = `usage: workflow-runtime [start] [--allow-no-auth] [--service <name>]...
-       workflow-runtime dev [--db-file <file>] [--namespace <name>]... [--port <port>] [--ip <address>] [--http]
+       workflow-runtime dev [--db-file <file>] [--namespace <name>]... [--port <port>] [--ip <address>]
+                    [--log-level <level>] [--http]
        workflow-runtime render-config
        workflow-runtime version
 
@@ -74,7 +75,11 @@ func run(version string, args []string, executable func() (string, error), geten
 	var engineArgs []string
 	switch command {
 	case "start", "render-config":
-		engineArgs = append([]string{command, "--runtime-config", config}, rest...)
+		engineArgs = append([]string{command}, rest...)
+		// A configuration named on the command line replaces the default one rather than clashing with it.
+		if !hasFlag(rest, "runtime-config") && !hasFlag(rest, "config-file") {
+			engineArgs = append([]string{command, "--runtime-config", config}, rest...)
+		}
 	case "dev":
 		engineArgs = append([]string{"start-dev"}, rest...)
 	case "version":
@@ -97,6 +102,21 @@ func run(version string, args []string, executable func() (string, error), geten
 		return 1
 	}
 	return code
+}
+
+// hasFlag reports whether args set the flag name, as -name, --name or either with =value, before any "--".
+func hasFlag(args []string, name string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if strings.HasPrefix(a, "-") {
+			if n, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "="); n == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // pathFlags name the engine flags that take a file, which must not resolve against the home after the chdir.

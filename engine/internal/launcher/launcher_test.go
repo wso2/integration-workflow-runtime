@@ -82,17 +82,18 @@ func TestLauncherCommands(t *testing.T) {
 		args []string
 		want []string
 	}{
-		"no arguments":  {nil, []string{"start", "--runtime-config", "CONFIG"}},
-		"start flags":   {[]string{"--allow-no-auth"}, []string{"start", "--runtime-config", "CONFIG", "--allow-no-auth"}},
-		"start":         {[]string{"start", "--service", "frontend"}, []string{"start", "--runtime-config", "CONFIG", "--service", "frontend"}},
-		"render-config": {[]string{"render-config"}, []string{"render-config", "--runtime-config", "CONFIG"}},
-		"other":         {[]string{"start-dev", "--port", "8233"}, []string{"start-dev", "--port", "8233"}},
-		"dev":           {[]string{"dev", "--db-file", "data/dev.db"}, []string{"start-dev", "--db-file", "CALLER/data/dev.db"}},
-		"dev inline":    {[]string{"dev", "-db-file=dev.db"}, []string{"start-dev", "-db-file=CALLER/dev.db"}},
-		"start config":  {[]string{"start", "--runtime-config", "x.toml"}, []string{"start", "--runtime-config", "CONFIG", "--runtime-config", "CALLER/x.toml"}},
-		"config file":   {[]string{"--config-file=t.yaml"}, []string{"start", "--runtime-config", "CONFIG", "--config-file=CALLER/t.yaml"}},
-		"absolute path": {[]string{"dev", "--db-file", "ABS"}, []string{"start-dev", "--db-file", "ABS"}},
-		"after --":      {[]string{"dev", "--", "--db-file", "dev.db"}, []string{"start-dev", "--", "--db-file", "dev.db"}},
+		"no arguments":       {nil, []string{"start", "--runtime-config", "CONFIG"}},
+		"start flags":        {[]string{"--allow-no-auth"}, []string{"start", "--runtime-config", "CONFIG", "--allow-no-auth"}},
+		"start":              {[]string{"start", "--service", "frontend"}, []string{"start", "--runtime-config", "CONFIG", "--service", "frontend"}},
+		"render-config":      {[]string{"render-config"}, []string{"render-config", "--runtime-config", "CONFIG"}},
+		"other":              {[]string{"start-dev", "--port", "8233"}, []string{"start-dev", "--port", "8233"}},
+		"dev":                {[]string{"dev", "--db-file", "data/dev.db"}, []string{"start-dev", "--db-file", "CALLER/data/dev.db"}},
+		"dev inline":         {[]string{"dev", "-db-file=dev.db"}, []string{"start-dev", "-db-file=CALLER/dev.db"}},
+		"start config":       {[]string{"start", "--runtime-config", "x.toml"}, []string{"start", "--runtime-config", "CALLER/x.toml"}},
+		"config file":        {[]string{"--config-file=t.yaml"}, []string{"start", "--config-file=CALLER/t.yaml"}},
+		"absolute path":      {[]string{"dev", "--db-file", "ABS"}, []string{"start-dev", "--db-file", "ABS"}},
+		"render-config file": {[]string{"render-config", "-runtime-config=x.toml"}, []string{"render-config", "-runtime-config=CALLER/x.toml"}},
+		"after --":           {[]string{"dev", "--", "--db-file", "dev.db"}, []string{"start-dev", "--", "--db-file", "dev.db"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Every run leaves the process in its home, so each case starts from the caller's directory again.

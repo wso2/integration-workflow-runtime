@@ -86,6 +86,8 @@ type Runtime struct {
 	ManageSchema bool
 	// DynamicConfig holds the dynamic settings the configuration needs; nil when it needs none.
 	DynamicConfig dynamicconfig.StaticClient
+	// Dev marks a development engine from Dev, which warns about its own address.
+	Dev bool
 }
 
 type settings struct {

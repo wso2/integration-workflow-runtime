@@ -30,6 +30,7 @@ import (
 	"testing"
 
 	"go.temporal.io/server/common/config"
+	"go.temporal.io/server/common/dynamicconfig"
 	"go.temporal.io/server/common/log"
 	"go.temporal.io/server/temporal"
 
@@ -663,5 +664,46 @@ func TestServeStartsTheLogGracePeriodAfterPreparation(t *testing.T) {
 	if startedBeforePrepare || !startedAtServer {
 		t.Errorf("grace period started before preparation = %v, by the server's creation = %v; want false, true",
 			startedBeforePrepare, startedAtServer)
+	}
+}
+
+func TestServeLimitsTheHTTPHostsOnlyWithoutAuthorization(t *testing.T) {
+	key := dynamicconfig.FrontendHTTPAllowedHosts.Key()
+	for file, wantLimited := range map[string]bool{"testdata/runtime-sqlite.toml": true, "testdata/runtime-auth.toml": false} {
+		rt, err := runtimeconfig.Load(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _, _ := newTestCommand(&fakeServer{}, nil)
+		if err := c.serve(&rt.Temporal, rt, rt.Services, false, true, func(log.Logger) error { return nil }); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if _, limited := rt.DynamicConfig[key]; limited != wantLimited {
+			t.Errorf("%s: HTTP hosts limited = %v, want %v", file, limited, wantLimited)
+		}
+	}
+}
+
+func TestCommandsRefuseStrayArguments(t *testing.T) {
+	for _, args := range [][]string{
+		{"start-dev", "--namespace", "a", "b", "--port", "27433"},
+		{"start", "--config-file", minimalConfig, "--service", "frontend", "history", "--allow-no-auth"},
+		{"render-config", "--runtime-config", "testdata/runtime-sqlite.toml", "extra"},
+	} {
+		server := &fakeServer{}
+		c, _, stderr := newTestCommand(server, nil)
+		if code := c.run(args); code != 1 || !strings.Contains(stderr.String(), "unexpected argument") || server.started {
+			t.Errorf("%q: exit %d, started %v, stderr %q", args, code, server.started, stderr.String())
+		}
+	}
+}
+
+func TestStartDevBannerBracketsIPv6(t *testing.T) {
+	c, _, stderr := newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--ip", "::1", "--port", "27233"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "Development engine on [::1]:27233 ") {
+		t.Errorf("banner = %q", stderr.String())
 	}
 }

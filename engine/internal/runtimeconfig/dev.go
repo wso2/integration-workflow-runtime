@@ -63,6 +63,7 @@ func Dev(o DevOptions) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	rt.Dev = true
 	frontend := rt.Temporal.Services["frontend"]
 	if !o.HTTP {
 		// Off by default: any web page the developer opens can POST to an unauthenticated port on 127.0.0.1.
@@ -70,17 +71,30 @@ func Dev(o DevOptions) (*Runtime, error) {
 		rt.Temporal.Services["frontend"] = frontend
 		return rt, nil
 	}
-	if rt.DynamicConfig == nil {
-		rt.DynamicConfig = dynamicconfig.StaticClient{}
-	}
-	rt.DynamicConfig[dynamicconfig.FrontendHTTPAllowedHosts.Key()] = devHTTPHosts(o.IP,
-		rt.Temporal.Global.Membership.BroadcastAddress, frontend.RPC.HTTPPort)
+	rt.LimitHTTPHosts()
 	return rt, nil
 }
 
-// devHTTPHosts are the Host headers the dev HTTP API accepts: loopback names and the address it listens on, which
-// keeps DNS-rebinding pages from reading it back.
-func devHTTPHosts(ip, broadcast string, port int) []string {
+// LimitHTTPHosts keeps the frontend's HTTP API to loopback Host headers and the address it listens on, so a
+// DNS-rebinding page cannot read it back; for an engine without authorization. A configured list is kept.
+func (rt *Runtime) LimitHTTPHosts() {
+	frontend := rt.Temporal.Services["frontend"]
+	if frontend.RPC.HTTPPort == 0 {
+		return
+	}
+	key := dynamicconfig.FrontendHTTPAllowedHosts.Key()
+	if _, set := rt.DynamicConfig[key]; set {
+		return
+	}
+	if rt.DynamicConfig == nil {
+		rt.DynamicConfig = dynamicconfig.StaticClient{}
+	}
+	rt.DynamicConfig[key] = httpHosts(frontend.RPC.BindOnIP, rt.Temporal.Global.Membership.BroadcastAddress,
+		frontend.RPC.HTTPPort)
+}
+
+// httpHosts are loopback names and the listening address (the advertised one for a wildcard) on the HTTP port.
+func httpHosts(ip, broadcast string, port int) []string {
 	p := strconv.Itoa(port)
 	hosts := []string{net.JoinHostPort("localhost", p), net.JoinHostPort("127.0.0.1", p), net.JoinHostPort("::1", p)}
 	listen := net.ParseIP(ip)
