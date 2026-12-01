@@ -30,6 +30,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -231,6 +232,13 @@ func prepareStore(db conn, s store, createErr error, logger log.Logger) error {
 		return fmt.Errorf("unable to read the schema version of database %s: %w", name, err)
 	}
 	if !versioned {
+		// Setup starts from an empty schema; other tables mean a copy made for another name, Temporal's schema without
+		// versioning, or another application's database, and installing over them fails half-way or mixes them in.
+		if other := otherTables(tables); len(other) > 0 {
+			return fmt.Errorf("database %s has tables (%s) but no schema version recorded for this name; point "+
+				"database.name at an empty or a Temporal database, or set manageSchema = false and apply the schema "+
+				"with workflow-engine-sql", name, strings.Join(other, ", "))
+		}
 		// Also resumes a setup that stopped after creating the version tables but before recording 0.0.
 		logger.Info("Setting up Temporal's schema versioning", tag.NewStringTag("database", name))
 		setup := &schema.SetupConfig{InitialVersion: initialVersion}
@@ -243,6 +251,21 @@ func prepareStore(db conn, s store, createErr error, logger log.Logger) error {
 		return fmt.Errorf("unable to update the schema of database %s: %w", name, err)
 	}
 	return nil
+}
+
+// otherTables are the tables besides the two version tables, at most five of them, for the error message.
+func otherTables(tables []string) []string {
+	var other []string
+	for _, t := range tables {
+		if t != versionTable && t != historyTable {
+			other = append(other, t)
+		}
+	}
+	slices.Sort(other)
+	if len(other) > 5 {
+		other = append(other[:5], "...")
+	}
+	return other
 }
 
 // hasVersion reports whether both version tables exist and hold this database's version row. Any other read error

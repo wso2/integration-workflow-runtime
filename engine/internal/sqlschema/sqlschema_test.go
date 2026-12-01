@@ -309,6 +309,31 @@ func TestPrepareResumesAnInterruptedSetup(t *testing.T) {
 	}
 }
 
+func TestPrepareRefusesAnUnversionedDatabaseWithTables(t *testing.T) {
+	for name, tables := range map[string][]string{
+		"a copy made for another name":   {versionTable, historyTable, "namespaces", "executions"},
+		"another application's database": {"orders"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newFakeServer()
+			s.conns["temporal"].tables = slices.Clone(tables)
+			err := s.prepare(persistence("postgres12"))
+			if err == nil || !strings.Contains(err.Error(), "database temporal has tables (") ||
+				!strings.Contains(err.Error(), "no schema version recorded for this name") {
+				t.Fatalf("prepare = %v, want the refusal", err)
+			}
+			if main := s.conns["temporal"]; main.version != "" || len(main.execs) > 0 && slices.ContainsFunc(main.execs,
+				func(e string) bool { return strings.Contains(e, "CREATE TABLE") }) {
+				t.Fatalf("version = %q, execs = %v; want nothing written", main.version, main.execs)
+			}
+		})
+	}
+	if got := otherTables([]string{"f", versionTable, "e", "d", "c", "b", "a", historyTable}); !slices.Equal(got,
+		[]string{"a", "b", "c", "d", "e", "..."}) {
+		t.Errorf("otherTables = %q", got)
+	}
+}
+
 func TestPrepareSkipsStoresWithoutASchemaHere(t *testing.T) {
 	for name, p := range map[string]config.Persistence{
 		"sqlite":    persistence("sqlite"),
