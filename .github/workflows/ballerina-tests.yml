@@ -87,6 +87,8 @@ jobs:
       - name: Test schema preparation on PostgreSQL and MySQL
         if: matrix.database == 'postgresql' && matrix.suite == 'smoke'
         working-directory: engine
+        env:
+          WORKFLOW_TEST_DATABASES: postgresql mysql
         run: go test -count=1 -v ./internal/sqlschema
       # 2201.14.2 bundles a ballerina/workflow 1.0.4 BIR it cannot load; return to latest once that is fixed.
       - name: Set up Ballerina (2201.14.1)
