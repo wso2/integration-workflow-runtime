@@ -24,11 +24,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"go.temporal.io/server/common/config"
+	"go.temporal.io/server/common/dynamicconfig"
 	"go.temporal.io/server/common/log"
 	"go.temporal.io/server/temporal"
 
@@ -59,6 +61,8 @@ func newTestCommand(server temporal.Server, factoryErr error) (command, *bytes.B
 		newServer: func([]string, ...temporal.ServerOption) (temporal.Server, error) {
 			return server, factoryErr
 		},
+		prepareSchema: func(config.Persistence, log.Logger) error { return nil },
+		devNamespaces: func(config.Persistence, []string) error { return nil },
 	}
 	return c, stdout, stderr
 }
@@ -406,5 +410,300 @@ func TestNewTemporalServerBuildsAServer(t *testing.T) {
 	}
 	if _, err := newTemporalServer([]string{"frontend"}, temporal.WithConfig(&rt.Temporal)); err != nil {
 		t.Fatalf("newTemporalServer = %v", err)
+	}
+}
+
+func TestStartPreparesTheSchemaBeforeTheServer(t *testing.T) {
+	server := &fakeServer{}
+	c, _, _ := newTestCommand(server, nil)
+	var prepared []string
+	c.prepareSchema = func(p config.Persistence, _ log.Logger) error {
+		if server.started {
+			t.Error("the schema was prepared after the server started")
+		}
+		prepared = append(prepared, p.DataStores[p.DefaultStore].SQL.DatabaseName)
+		return nil
+	}
+	args := []string{"start", "--runtime-config", "testdata/runtime-postgresql.toml", "--allow-no-auth"}
+	if code := c.run(args); code != 0 || !server.started {
+		t.Fatalf("exit code = %d, started = %v, want 0 and started", code, server.started)
+	}
+	if !slices.Equal(prepared, []string{"temporal"}) {
+		t.Fatalf("prepared = %v, want the temporal database once", prepared)
+	}
+}
+
+func TestStartStopsWhenTheSchemaCannotBePrepared(t *testing.T) {
+	server := &fakeServer{}
+	c, _, stderr := newTestCommand(server, nil)
+	c.prepareSchema = func(config.Persistence, log.Logger) error { return errors.New("connection refused") }
+	args := []string{"start", "--runtime-config", "testdata/runtime-postgresql.toml", "--allow-no-auth"}
+	if code := c.run(args); code != 1 || server.started {
+		t.Fatalf("exit code = %d, started = %v, want 1 and not started", code, server.started)
+	}
+	if !strings.Contains(stderr.String(), "unable to prepare the database schema: connection refused") {
+		t.Fatalf("stderr = %q, want the schema error", stderr.String())
+	}
+}
+
+func TestStartLeavesTheSchemaAloneWhenAsked(t *testing.T) {
+	unmanaged := filepath.Join(t.TempDir(), "runtime.toml")
+	toml := "[database]\ntype = \"postgresql\"\nhost = \"db\"\nmanageSchema = false\n"
+	if err := os.WriteFile(unmanaged, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"start", "--runtime-config", unmanaged, "--allow-no-auth"},
+		{"start", "--config-file", minimalConfig, "--allow-no-auth"},
+	} {
+		server := &fakeServer{}
+		c, _, _ := newTestCommand(server, nil)
+		c.prepareSchema = func(config.Persistence, log.Logger) error {
+			t.Errorf("%v prepared the schema", args)
+			return nil
+		}
+		if code := c.run(args); code != 0 || !server.started {
+			t.Fatalf("%v: exit code = %d, started = %v, want 0 and started", args, code, server.started)
+		}
+	}
+}
+
+func startWithLogFile(t *testing.T, logFile string) error {
+	t.Helper()
+	toml := filepath.Join(t.TempDir(), "runtime.toml")
+	content := fmt.Sprintf("[engine]\nlogFile = %q\n\n[database]\ntype = \"sqlite\"\ninMemory = true\n", logFile)
+	if err := os.WriteFile(toml, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ := newTestCommand(&fakeServer{}, nil)
+	return c.start([]string{"--runtime-config", toml, "--allow-no-auth"})
+}
+
+func TestStartCreatesTheLogDirectory(t *testing.T) {
+	logFile := filepath.Join(t.TempDir(), "logs", "engine.log")
+	if err := startWithLogFile(t, logFile); err != nil {
+		t.Fatalf("start = %v", err)
+	}
+	if _, err := os.Stat(logFile); err != nil {
+		t.Fatalf("the log file was not created: %v", err)
+	}
+}
+
+func TestStartNamesALogFileItCannotOpen(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(parent, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]string{"a parent that is a file": filepath.Join(parent, "engine.log")}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		readOnly := filepath.Join(t.TempDir(), "read-only")
+		if err := os.Mkdir(readOnly, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		cases["an unwritable directory"] = filepath.Join(readOnly, "engine.log")
+	}
+	for name, logFile := range cases {
+		if err := startWithLogFile(t, logFile); err == nil || !strings.Contains(err.Error(), "engine.logFile "+logFile) {
+			t.Errorf("%s: start = %v, want an error naming engine.logFile", name, err)
+		}
+	}
+}
+
+func TestStartDev(t *testing.T) {
+	server := &fakeServer{}
+	c, _, stderr := newTestCommand(server, nil)
+	var created []string
+	c.devNamespaces = func(p config.Persistence, names []string) error {
+		if server.started {
+			t.Error("the namespaces were created after the server started")
+		}
+		if p.DataStores[p.DefaultStore].SQL.PluginName != "sqlite" {
+			t.Errorf("store = %+v", p.DataStores[p.DefaultStore].SQL)
+		}
+		created = names
+		return nil
+	}
+	if code := c.run([]string{"start-dev", "--port", "18233", "--namespace", "orders"}); code != 0 || !server.started {
+		t.Fatalf("exit code = %d, started = %v, stderr = %s", code, server.started, stderr.String())
+	}
+	if !slices.Equal(created, []string{"default", "orders"}) {
+		t.Fatalf("namespaces = %v", created)
+	}
+	if !strings.Contains(stderr.String(), "Development engine on 127.0.0.1:18233") || !strings.Contains(stderr.String(), "in memory") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestStartDevWarnsOffLoopback(t *testing.T) {
+	for ip, warns := range map[string]bool{"0.0.0.0": true, "192.0.2.1": true, "127.0.0.1": false, "::1": false} {
+		c, _, stderr := newTestCommand(&fakeServer{}, nil)
+		c.devNamespaces = func(config.Persistence, []string) error { return nil }
+		if code := c.run([]string{"start-dev", "--ip", ip, "--port", "18233"}); code != 0 {
+			t.Fatalf("%s: exit code = %d, stderr = %s", ip, code, stderr.String())
+		}
+		if got := strings.Contains(stderr.String(), "is not a loopback address"); got != warns {
+			t.Errorf("%s: warning = %v, want %v; stderr = %q", ip, got, warns, stderr.String())
+		}
+	}
+}
+
+func TestStartDevCreatesTheDatabaseDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data", "nested")
+	c, _, stderr := newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--db-file", filepath.Join(dir, "dev.db")}); code != 0 {
+		t.Fatalf("exit code = %d, stderr = %s", code, stderr.String())
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatalf("the --db-file directory was not created: %v", err)
+	}
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _, stderr = newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--db-file", filepath.Join(blocker, "dev.db")}); code != 1 ||
+		!strings.Contains(stderr.String(), "unable to create the directory of --db-file") {
+		t.Fatalf("a file as the directory: exit code = %d, stderr = %q", code, stderr.String())
+	}
+}
+
+func TestStartDevCreatesAPrivateDatabaseFile(t *testing.T) {
+	// The parent exists and others can enter it, so only the file's own mode protects the data.
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // a directory others can enter, on purpose
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "dev.db")
+	c, _, stderr := newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--db-file", db}); code != 0 {
+		t.Fatalf("exit code = %d, stderr = %s", code, stderr.String())
+	}
+	info, err := os.Stat(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("database file mode = %v, want 0600", info.Mode().Perm())
+	}
+	// An existing database keeps its content and mode.
+	if err := os.WriteFile(db, []byte("data"), 0o640); err != nil { //nolint:gosec // checking that the mode is kept
+		t.Fatal(err)
+	}
+	if err := os.Chmod(db, 0o640); err != nil { //nolint:gosec // checking that the mode is kept
+		t.Fatal(err)
+	}
+	c, _, stderr = newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--db-file", db}); code != 0 {
+		t.Fatalf("existing file: exit code = %d, stderr = %s", code, stderr.String())
+	}
+	if got, err := os.ReadFile(db); err != nil || string(got) != "data" {
+		t.Errorf("existing database = %q, %v", got, err)
+	}
+	if info, _ := os.Stat(db); runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
+		t.Errorf("existing database mode = %v, want it kept at 0640", info.Mode().Perm())
+	}
+}
+
+func TestStartDevErrors(t *testing.T) {
+	c, _, stderr := newTestCommand(&fakeServer{}, nil)
+	c.devNamespaces = func(config.Persistence, []string) error { return errors.New("disk full") }
+	if code := c.run([]string{"start-dev", "--db-file", filepath.Join(t.TempDir(), "dev.db")}); code != 1 ||
+		!strings.Contains(stderr.String(), "unable to create the namespaces: disk full") {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr.String())
+	}
+	c, _, _ = newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--ip", "localhost"}); code != 1 {
+		t.Fatalf("a host name as the IP: exit code = %d", code)
+	}
+	if code := c.run([]string{"start-dev", "--bogus"}); code != 1 {
+		t.Fatalf("unknown flag: exit code = %d", code)
+	}
+	if code := c.run([]string{"start-dev", "-h"}); code != 0 {
+		t.Fatalf("help: exit code = %d", code)
+	}
+}
+
+func TestNewLoggerLeavesStreamsAndURLsToZap(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, output := range []string{"stderr", "stdout"} {
+		if _, err := newLogger(log.Config{OutputFile: output, Level: "info"}, "log.outputFile"); err != nil {
+			t.Errorf("%s: %v", output, err)
+		}
+		if _, err := os.Stat(output); !os.IsNotExist(err) {
+			t.Errorf("%s: a file named %s was created (%v)", output, output, err)
+		}
+	}
+	for path, want := range map[string]bool{"logs/engine.log": true, `C:\logs\engine.log`: true,
+		"file:///var/log/engine.log": false, "stderr": false, "": false} {
+		if got := isLogFilePath(path); got != want {
+			t.Errorf("isLogFilePath(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+func TestServeStartsTheLogGracePeriodAfterPreparation(t *testing.T) {
+	rt, err := runtimeconfig.Dev(runtimeconfig.DevOptions{IP: "127.0.0.1", Port: 7233, LogLevel: "warn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prepared quietLogger
+	var startedBeforePrepare, startedAtServer bool
+	c, _, _ := newTestCommand(&fakeServer{}, nil)
+	c.newServer = func([]string, ...temporal.ServerOption) (temporal.Server, error) {
+		startedAtServer = prepared.until.Load() != 0
+		return &fakeServer{}, nil
+	}
+	prepare := func(l log.Logger) error {
+		prepared = l.(quietLogger)
+		startedBeforePrepare = prepared.until.Load() != 0
+		return nil
+	}
+	if err := c.serve(&rt.Temporal, rt, rt.Services, false, true, prepare); err != nil {
+		t.Fatal(err)
+	}
+	if startedBeforePrepare || !startedAtServer {
+		t.Errorf("grace period started before preparation = %v, by the server's creation = %v; want false, true",
+			startedBeforePrepare, startedAtServer)
+	}
+}
+
+func TestServeLimitsTheHTTPHostsOnlyWithoutAuthorization(t *testing.T) {
+	key := dynamicconfig.FrontendHTTPAllowedHosts.Key()
+	for file, wantLimited := range map[string]bool{"testdata/runtime-sqlite.toml": true, "testdata/runtime-auth.toml": false} {
+		rt, err := runtimeconfig.Load(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _, _ := newTestCommand(&fakeServer{}, nil)
+		if err := c.serve(&rt.Temporal, rt, rt.Services, false, true, func(log.Logger) error { return nil }); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if _, limited := rt.DynamicConfig[key]; limited != wantLimited {
+			t.Errorf("%s: HTTP hosts limited = %v, want %v", file, limited, wantLimited)
+		}
+	}
+}
+
+func TestCommandsRefuseStrayArguments(t *testing.T) {
+	for _, args := range [][]string{
+		{"start-dev", "--namespace", "a", "b", "--port", "27433"},
+		{"start", "--config-file", minimalConfig, "--service", "frontend", "history", "--allow-no-auth"},
+		{"render-config", "--runtime-config", "testdata/runtime-sqlite.toml", "extra"},
+	} {
+		server := &fakeServer{}
+		c, _, stderr := newTestCommand(server, nil)
+		if code := c.run(args); code != 1 || !strings.Contains(stderr.String(), "unexpected argument") || server.started {
+			t.Errorf("%q: exit %d, started %v, stderr %q", args, code, server.started, stderr.String())
+		}
+	}
+}
+
+func TestStartDevBannerBracketsIPv6(t *testing.T) {
+	c, _, stderr := newTestCommand(&fakeServer{}, nil)
+	if code := c.run([]string{"start-dev", "--ip", "::1", "--port", "27233"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "Development engine on [::1]:27233 ") {
+		t.Errorf("banner = %q", stderr.String())
 	}
 }

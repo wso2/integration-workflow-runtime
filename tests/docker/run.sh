@@ -66,7 +66,14 @@ run_suites() {
 
 if [[ "$target" == all || "$target" == gates ]]; then
     echo "=== CI gates (make check, make sbom)"
-    make check sbom
+    # The schema tests use only the databases this run started: none for gates, the selected ones for all.
+    test_databases=""
+    if [[ "$target" == all ]]; then
+        for db in $databases; do
+            if [[ "$db" == postgresql || "$db" == mysql ]]; then test_databases+="${test_databases:+ }$db"; fi
+        done
+    fi
+    WORKFLOW_TEST_DATABASES="$test_databases" make check sbom
 fi
 if [[ "$target" == all || "$target" == smoke ]]; then run_suites smoke; fi
 if [[ "$target" == all || "$target" == full ]]; then run_suites full; fi

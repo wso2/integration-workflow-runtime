@@ -25,8 +25,9 @@ import (
 	"testing"
 )
 
-// fakeTool records its name and arguments in $TOOL_LOG and succeeds.
-const fakeTool = "#!/bin/sh\necho \"$(basename \"$0\") $*\" >> \"$TOOL_LOG\"\n"
+// fakeTool records its name and arguments in $TOOL_LOG, with WORKFLOW_TEST_DATABASES when set, and succeeds.
+const fakeTool = "#!/bin/sh\necho \"$(basename \"$0\") $*${WORKFLOW_TEST_DATABASES+ [databases=$WORKFLOW_TEST_DATABASES]}\" " +
+	">> \"$TOOL_LOG\"\n"
 
 // dockerRunner runs tests/docker/run.sh outside Docker: its source is a linked worktree of a fresh repository, and
 // make and go are fakes, so the test covers the runner's own logic.
@@ -152,6 +153,24 @@ func TestDockerRunnerTargets(t *testing.T) {
 	}
 	if strings.Contains(tools, "--database postgresql") {
 		t.Errorf("smoke ran a database that was not requested:\n%s", tools)
+	}
+}
+
+func TestDockerRunnerSchemaTestDatabases(t *testing.T) {
+	for _, tt := range []struct{ target, databases, want string }{
+		{"gates", "sqlite postgresql mysql", "make check sbom [databases=]"},
+		{"all", "sqlite postgresql mysql", "make check sbom [databases=postgresql mysql]"},
+		{"all", "sqlite mysql", "make check sbom [databases=mysql]"},
+		{"all", "sqlite", "make check sbom [databases=]"},
+	} {
+		d := newDockerRunner(t)
+		code, out, tools := d.run(d.worktree, tt.target, tt.databases)
+		if code != 0 {
+			t.Fatalf("%s %q: exit code = %d\n%s", tt.target, tt.databases, code, out)
+		}
+		if !strings.Contains(tools, tt.want+"\n") {
+			t.Errorf("%s %q: tools = %q, want %q", tt.target, tt.databases, tools, tt.want)
+		}
 	}
 }
 
