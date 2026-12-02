@@ -122,7 +122,10 @@ licenses: $(GO_LICENSES)
 	@rm -f $(OUT)/licenses.csv; mkdir -p $(OUT)
 	@for p in $(RELEASE_PLATFORMS); do echo "Licenses for $$p"; (cd engine && $(TOOLCHAIN_ENV) GOOS=$${p%/*} \
 		GOARCH=$${p#*/} CGO_ENABLED=0 "$(GO_LICENSES)" report ./cmd/... >> "$(CURDIR)/$(OUT)/licenses.csv") || exit 1; done
-	@LC_ALL=C sort -u $(OUT)/licenses.csv > third-party/go-licenses.csv
+	@# One row per module and license: go-licenses names the root or the /vN LICENSE at random; keep the longer URL.
+	@awk -F, '{k = $$1 "," $$3; if (!(k in url) || length($$2) > length(url[k])) url[k] = $$2} \
+		END {for (k in url) {split(k, m, ","); print m[1] "," url[k] "," m[2]}}' $(OUT)/licenses.csv | \
+		LC_ALL=C sort > third-party/go-licenses.csv
 
 license-check: $(GO_LICENSES)
 	@for p in $(RELEASE_PLATFORMS); do echo "License check for $$p"; (cd engine && $(TOOLCHAIN_ENV) GOOS=$${p%/*} \
