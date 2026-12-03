@@ -69,7 +69,7 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum *.zip > SHA256SUMS
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # Each zip and the checksum file get a Sigstore bundle; verify with
       # cosign verify-blob --bundle <file>.sigstore.json \
       #   --certificate-identity-regexp '^https://github.com/wso2/integration-workflow-runtime/\.github/workflows/release\.yml@refs/tags/v' \
@@ -80,7 +80,7 @@ jobs:
           for file in *.zip SHA256SUMS; do
             cosign sign-blob --yes --bundle "${file}.sigstore.json" "$file"
           done
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
             dist/*.zip
