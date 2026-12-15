@@ -30,7 +30,10 @@ broadcastAddress = "auto"
 ## Run it
 
 Keep the database password in a file only you can read, not on the command line, where it would show in your
-shell history, in `ps` and in `docker inspect`. Create `workflow.env` with mode 600 and the line
+shell history and in `ps`. Docker still copies every `--env-file` value into the container's configuration, so
+`docker inspect` shows the password to anyone with Docker access on the host. In production, let your platform's
+secret store inject it, or write it into the mounted `runtime.toml` and make that file readable by the image's user
+only. Create `workflow.env` with mode 600 and the line
 `WORKFLOW_DB_PASSWORD=<password>`:
 
 ```bash

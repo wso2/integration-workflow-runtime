@@ -10,6 +10,12 @@ A production engine needs two things: TLS on its frontend (port 7233), and token
 every call. Without `[engine.auth]` the engine refuses to start; `--allow-no-auth` exists for development on your
 own machine only.
 
+Without authorization, the frontend's HTTP API (`frontendHttp`, 7243) answers only requests whose `Host` header is
+`localhost`, `127.0.0.1`, `[::1]` or the address it listens on (`broadcastAddress` when `bindAddress` is `0.0.0.0`),
+with the HTTP port. Any other `Host` gets `403 Forbidden`, so a web page that rebinds its own DNS name to the engine
+cannot read it. A call through another name, such as `http://engine.internal:7243`, is refused too: use one of those
+addresses, or turn on `[engine.auth]`.
+
 ## The permission model
 
 The runtime stores no users, groups or roles. Your identity provider owns them and puts them in the tokens it

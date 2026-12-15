@@ -8,6 +8,7 @@ keywords: [wso2 integrator, workflow runtime, troubleshooting, errors]
 
 | Message | Cause | Fix |
 |---|---|---|
+| `403 Forbidden` from the HTTP API (port 7243) of an engine started with `--allow-no-auth` | Without authorization the HTTP API accepts only loopback `Host` headers and the address it listens on, not other DNS names | Call it through `localhost`, `127.0.0.1` or the listening (or broadcast) address, or turn on `[engine.auth]` ([Secure the engine](secure-the-engine.md)) |
 | `no authorizer configured; set one or pass --allow-no-auth for development` | No `[engine.auth]` | Configure your identity provider ([Secure the engine](secure-the-engine.md)), or use `--allow-no-auth` on your own machine only |
 | `unknown runtime configuration keys: engine.logLvl` | A typo in `runtime.toml` | Correct the key; see the [reference](reference/runtime-toml.md) |
 | `engine.logFile logs/engine.log: open logs/engine.log: permission denied` | The engine's user cannot create or write the log file | Give that user write access to the directory, or change `logFile` |
