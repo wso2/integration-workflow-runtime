@@ -1,6 +1,6 @@
 # 0002. Licensing and notices
 
-Status: accepted · 2026-10-23
+Status: accepted · 2026-10-23 · amended 2026-12-15 (copyright holder)
 
 ## Context
 
@@ -40,3 +40,6 @@ Temporal inside an Apache 2.0 product; Temporal's code keeps its MIT license.
 9. **Every artifact carries an SBOM.** `make sbom` writes a CycloneDX 1.6 SBOM per binary (`sbom/*.cdx.json`)
    for the target OS and architecture: every module and the Go standard library linked in, with versions, package
    URLs and detected licenses. `make dist` puts it in the zip, and the Security workflow builds it on every pull request.
+10. **Choreo Labs LLC holds the copyright.** WSO2 LLC was renamed Choreo Labs LLC, so `NOTICE` and every source
+    header name `Choreo Labs LLC. (https://choreolabs.com)`; the commit hook checks new files for that header.
+    Temporal's MIT copyright stays as it is.

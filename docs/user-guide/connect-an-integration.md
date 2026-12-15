@@ -15,9 +15,10 @@ An integration that uses the `ballerina/workflow` module connects to the runtime
   the Temporal CLI (an `admin` token is needed when auth is on):
 
   ```bash
-  OPTS="--address engine.example.com:7233 --tls-ca-path ca.pem --api-key $ADMIN_TOKEN"
-  temporal operator namespace create --namespace orders --retention 720h $OPTS
-  temporal operator search-attribute create --namespace orders --name WorkflowKind --type Keyword $OPTS
+  read -rsp 'Admin token: ' TEMPORAL_API_KEY && export TEMPORAL_API_KEY   # not shown, not in history or ps
+  export TEMPORAL_ADDRESS=engine.example.com:7233 TEMPORAL_TLS_SERVER_CA_CERT_PATH=ca.pem
+  temporal operator namespace create --namespace orders --retention 720h
+  temporal operator search-attribute create --namespace orders --name WorkflowKind --type Keyword
   ```
 
   The integration registers `WorkflowKind` itself when it is missing, but its first workflow can then be refused for
@@ -41,7 +42,8 @@ Start the integration. Its workers connect at start; a wrong address, an untrust
 the needed roles stops them with an error naming the cause.
 
 :::tip
-For an engine started with `--allow-no-auth` on your own machine, leave out `authApiKey` and `authCaCert`.
+For a development engine ([Quick start](quick-start.md)) or one started with `--allow-no-auth`, leave out
+`authApiKey` and `authCaCert`.
 :::
 
 Tokens expire. Give the integration a token whose lifetime covers its run, or a way to refresh it, per your
