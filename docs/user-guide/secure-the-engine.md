@@ -138,12 +138,15 @@ named by `subjectClaim`).
 
 ## Check it
 
-With `workflow-cli` and a token from your provider:
+With `workflow-cli` and a token from your provider saved in a file only you can read:
 
 ```bash
 workflow-cli operator namespace list --address engine.example.com:7233 \
-  --tls-ca-path ca.pem --api-key "$TOKEN"
+  --tls-ca-path ca.pem --api-key-file ~/.config/wso2-workflow/admin.token
 ```
+
+Don't pass the token itself with `--api-key`: shell history and process listings can show it. To save the connection
+in a profile instead, see [Manage the engine with workflow-cli](manage-with-workflow-cli.md#connect-to-the-engine).
 
 A token that maps to no role gets `Request unauthorized`; the engine log says why (expired, wrong issuer, unknown
 key, no matching group).
