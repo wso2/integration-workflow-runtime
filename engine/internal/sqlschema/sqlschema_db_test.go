@@ -186,6 +186,27 @@ func TestPrepareResumesAnInterruptedSetupOnRealDatabases(t *testing.T) {
 	}
 }
 
+func TestPrepareSetsUpADatabaseWithViewsAndExtensionTablesOnRealDatabases(t *testing.T) {
+	for _, server := range realServers(t) {
+		t.Run(server.plugin, func(t *testing.T) {
+			p := server.stores(t, server.admin, server.password)
+			main := *p.DataStores[p.DefaultStore].SQL
+			server.exec(t, server.open(t, ""), "CREATE DATABASE "+main.DatabaseName)
+			db := server.open(t, main.DatabaseName)
+			server.exec(t, db, "CREATE VIEW report AS SELECT 1 AS one")
+			if server.driver == "postgres" {
+				// pg_stat_statements installs views; a table added to it stands for PostGIS's spatial_ref_sys.
+				server.exec(t, db, "CREATE EXTENSION pg_stat_statements", "CREATE TABLE extension_owned (id INT)",
+					"ALTER EXTENSION pg_stat_statements ADD TABLE extension_owned")
+			}
+			if err := Prepare(p, log.NewNoopLogger()); err != nil {
+				t.Fatalf("Prepare = %v", err)
+			}
+			checkCurrent(t, p)
+		})
+	}
+}
+
 func TestPrepareUpgradesExistingDataOnRealDatabases(t *testing.T) {
 	for _, server := range realServers(t) {
 		t.Run(server.plugin, func(t *testing.T) {
@@ -401,7 +422,7 @@ func TestASchemaChangeEndsWithItsLockSession(t *testing.T) {
 			if err := first.Exec("CREATE TABLE after_loss (id INT)"); err == nil {
 				t.Fatal("a schema change ran after the lock's session ended")
 			}
-			tables, err := next.ListTables()
+			tables, err := next.ownTables()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -447,7 +468,7 @@ func TestMySQLStopsWhenItsLockSessionEnds(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = next.unlock() }()
-			if tables, err := next.ListTables(); err != nil || slices.Contains(tables, "after_loss") {
+			if tables, err := next.ownTables(); err != nil || slices.Contains(tables, "after_loss") {
 				t.Fatalf("tables = %v, %v; want the change refused", tables, err)
 			}
 		})
