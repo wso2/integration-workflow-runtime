@@ -2,6 +2,8 @@ module github.com/wso2/integration-workflow-runtime/engine
 
 go 1.26.11
 
+toolchain go1.26.12
+
 require (
 	github.com/go-sql-driver/mysql v1.10.1
 	github.com/go-viper/mapstructure/v2 v2.5.0
