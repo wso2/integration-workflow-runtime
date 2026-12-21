@@ -8,6 +8,7 @@ keywords: [wso2 integrator, workflow runtime, troubleshooting, errors]
 
 | Message | Cause | Fix |
 |---|---|---|
+| `403 Forbidden` from the HTTP API (port 7243) of an engine started with `--allow-no-auth` | Without authorization the HTTP API accepts only loopback `Host` headers and the address it listens on, not other DNS names | Call it through `localhost`, `127.0.0.1` or the listening (or broadcast) address, or turn on `[engine.auth]` ([Secure the engine](secure-the-engine.md)) |
 | `no authorizer configured; set one or pass --allow-no-auth for development` | No `[engine.auth]` | Configure your identity provider ([Secure the engine](secure-the-engine.md)), or use `--allow-no-auth` on your own machine only |
 | `unknown runtime configuration keys: engine.logLvl` | A typo in `runtime.toml` | Correct the key; see the [reference](reference/runtime-toml.md) |
 | `engine.logFile logs/engine.log: open logs/engine.log: permission denied` | The engine's user cannot create or write the log file | Give that user write access to the directory, or change `logFile` |
@@ -34,4 +35,5 @@ keywords: [wso2 integrator, workflow runtime, troubleshooting, errors]
 | Client: `x509: certificate is not trusted` or `certificate is valid for ..., not ...` | The client does not trust the CA, or the certificate lacks the address the client uses | Give the client the CA (`authCaCert`, `--tls-ca-path`); reissue the certificate with the right DNS name or IP |
 | `unable to prepare the database schema: ...` | The engine could not reach the server, create a database, or apply the schema | Check `[database]`, the network and the user's rights ([Set up the database](database.md)) |
 | `unable to read DB schema version` or `database "temporal" does not exist` | `manageSchema = false` and the schema is missing or outdated | Apply it with the schema tool ([Set up the database](database.md#when-a-dba-applies-schema-changes)) |
+| `unable to read DB schema version ... permission denied for table schema_version` | `manageSchema = false` on PostgreSQL, and the DBA's role owns the tables | Grant the runtime's user the rights on them ([Set up the database](database.md#when-a-dba-applies-schema-changes)) |
 | `database.name "..." must be letters, digits and underscores` | A name the engine cannot create on MySQL | Rename the database, or set `manageSchema = false` |

@@ -26,12 +26,27 @@ jobs:
         env:
           BRANCH: ${{ github.event.inputs.branch }}
           DEFAULT_REF: ${{ github.ref }}
-        run: echo "ref=${BRANCH:-$DEFAULT_REF}" >> "$GITHUB_OUTPUT"
+        # Only branches: a pull request ref or a commit from a fork must not be published as a test image.
+        run: |
+          ref="${BRANCH:-$DEFAULT_REF}"
+          if [[ "$ref" == refs/* && "$ref" != refs/heads/* ]]; then
+            echo "$ref is not a branch" >&2
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.ref.outputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the ref is a branch of this repository
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          git rev-parse --verify --quiet "refs/remotes/origin/${REF#refs/heads/}" > /dev/null || {
+            echo "$REF is not a branch of this repository" >&2
+            exit 1
+          }
       - name: Nightly version
         id: version
         env:

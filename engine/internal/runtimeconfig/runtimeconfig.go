@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -86,6 +86,8 @@ type Runtime struct {
 	ManageSchema bool
 	// DynamicConfig holds the dynamic settings the configuration needs; nil when it needs none.
 	DynamicConfig dynamicconfig.StaticClient
+	// Dev marks a development engine from Dev, which warns about its own address.
+	Dev bool
 }
 
 type settings struct {
@@ -240,7 +242,7 @@ func decodeTable(k *koanf.Koanf, table string, target any) error {
 func (s *settings) applyDefaults() {
 	e, d := &s.Engine, &s.Database
 	e.BindAddress = withDefault(e.BindAddress, "127.0.0.1")
-	if e.BroadcastAddress == "" && e.BindAddress != "0.0.0.0" {
+	if e.BroadcastAddress == "" && !net.ParseIP(e.BindAddress).IsUnspecified() {
 		e.BroadcastAddress = e.BindAddress
 	}
 	e.LogLevel = withDefault(e.LogLevel, "info")
@@ -281,7 +283,7 @@ func (s *settings) validate() error {
 	}
 	switch {
 	case e.BroadcastAddress == "":
-		problems = append(problems, "engine.broadcastAddress is required when engine.bindAddress is 0.0.0.0")
+		problems = append(problems, "engine.broadcastAddress is required when engine.bindAddress is "+e.BindAddress)
 	// A broadcast address copied from an invalid bind address is reported once, as the bind address.
 	case net.ParseIP(e.BroadcastAddress) == nil && e.BroadcastAddress != e.BindAddress:
 		problems = append(problems, fmt.Sprintf(`engine.broadcastAddress %q must be an IP address or "auto"`,

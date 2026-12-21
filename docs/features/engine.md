@@ -15,7 +15,7 @@ the configuration defines one) in one binary built from the pinned Temporal serv
 | `workflow-engine start --runtime-config <file>` | one of the two | Generate Temporal's configuration from `conf/runtime.toml` ([runtime configuration](runtime-config.md)) |
 | `workflow-engine start --config-file <file>` | one of the two | Use a Temporal server configuration (YAML) as is |
 | `workflow-engine render-config --runtime-config <file>` | | Print the configuration generated from `runtime.toml`, password hidden |
-| `workflow-engine start-dev` | | Development engine: every service on SQLite (in memory, or `--db-file`, whose missing directories it creates), no authorization, listening on `--ip` (127.0.0.1) and `--port` (7233); creates `default` and each `--namespace`, with the `WorkflowKind` search attribute |
+| `workflow-engine start-dev` | | Development engine: every service on SQLite (in memory, or `--db-file`, whose missing directories it creates), no authorization, listening on `--ip` (127.0.0.1) and `--port` (7233); creates `default` and each `--namespace`, with the `WorkflowKind` search attribute. `--log-level` (`warn`) sets the log level; `--http` (off) also serves Temporal's HTTP API on `--port`+10, without authorization and for loopback `Host` headers and the listening address only |
 | `--service <name>` (repeatable) | From `runtime.toml`'s `[runtime] profiles`; with `--config-file`, `frontend`, `history`, `matching`, `worker`, plus `internal-frontend` when configured | `frontend`, `internal-frontend`, `history`, `matching`, `worker`; overrides the profiles |
 | `--allow-no-auth` | off | Start without an authorizer; development and tests only |
 

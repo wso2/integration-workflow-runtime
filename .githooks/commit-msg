@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
-# Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 #
-# WSO2 LLC. licenses this file to you under the Apache License,
+# Choreo Labs licenses this file to you under the Apache License,
 # Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License.
 # You may obtain a copy of the License at
@@ -37,9 +37,7 @@ fi
 missing_license=()
 while IFS= read -r -d '' file; do
     # The staged copy, not the working tree: that is what the commit records.
-    # New files take the Choreo Labs header; the WSO2 header is still accepted for files that predate the rename.
-    if ! git show ":$file" | sed -n '1,3p' \
-        | grep -qE 'Copyright \(c\) [0-9]{4}, (Choreo Labs LLC\. \(https://choreolabs\.com\)|WSO2 LLC\. \(http://www\.wso2\.com\))\.'; then
+    if ! git show ":$file" | sed -n '1,3p' | grep -q 'Copyright (c) [0-9]\{4\}\(-[0-9]\{4\}\)\?, Choreo Labs LLC. (https://choreolabs.com).'; then
         missing_license+=("$file")
     fi
 done < <(git diff --cached --name-only --diff-filter=A -z -- '*.go' '*.bal' '*.sh')

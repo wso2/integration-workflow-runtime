@@ -13,7 +13,7 @@ Temporal's services in our own binary. See [0001](../docs/decisions/0001-tempora
 | `patches/` | Notes on any fork patch in use: why, upstream PR, when to drop it |
 
 ```sh
-# From engine/: make engine puts both binaries in the repository-root build/ directory.
+# From engine/: make engine puts the three binaries (workflow-engine, workflow-engine-sql, workflow-runtime) in the repository-root build/ directory.
 ../build/workflow-engine start --runtime-config ../tests/engine/runtime-sqlite.toml --allow-no-auth
 
 # start creates the databases and schemas itself. With [database] manageSchema = false, a DBA applies them instead

@@ -26,10 +26,11 @@ The engine is a single static binary: no Java or other runtime is needed.
 
 2. Edit `conf/runtime.toml` ([Configure the runtime](configure.md)). Relative paths in it, such as
    `conf/certs/engine.crt`, resolve against this directory.
-3. Put the database password in the environment variable the file names:
+3. Put the database password in the environment variable the file names. `read -rs` asks for it without showing
+   it and keeps it out of your shell history; you can also load it from your secret store:
 
    ```bash
-   export WORKFLOW_DB_PASSWORD=<password>
+   read -rsp 'Database password: ' WORKFLOW_DB_PASSWORD && export WORKFLOW_DB_PASSWORD
    ```
 
 4. Start the runtime:
@@ -60,21 +61,26 @@ The Linux zip includes `systemd/workflow-runtime.service`, written for `/opt/wso
 `workflow` user.
 
 1. Extract the zip so that `bin/`, `conf/` and `systemd/` are directly under `/opt/wso2-workflow-runtime`, and
-   create the user:
+   create the user. The tree stays owned by root, so the service cannot change its own binaries or configuration;
+   it can read `conf/` and write only `data/` and `logs/`:
 
    ```bash
    sudo unzip wso2-workflow-runtime-<version>-linux-amd64.zip -d /opt
    sudo mv /opt/wso2-workflow-runtime-<version>-linux-amd64 /opt/wso2-workflow-runtime
-   sudo useradd --system --home /opt/wso2-workflow-runtime workflow
-   sudo chown -R workflow:workflow /opt/wso2-workflow-runtime
+   sudo useradd --system --home /opt/wso2-workflow-runtime --shell /usr/sbin/nologin workflow
+   sudo chown -R root:root /opt/wso2-workflow-runtime
+   sudo chown -R root:workflow /opt/wso2-workflow-runtime/conf
+   sudo find /opt/wso2-workflow-runtime/conf -type d -exec chmod 750 {} + -o -type f -exec chmod 640 {} +
+   sudo install -d -o workflow -g workflow -m 750 /opt/wso2-workflow-runtime/data /opt/wso2-workflow-runtime/logs
    ```
 
-2. Put secrets in `/etc/wso2-workflow-runtime/env`, readable by root only:
+2. Put secrets in `/etc/wso2-workflow-runtime/env`, readable by root only. Create the file empty with mode 600,
+   then add `WORKFLOW_DB_PASSWORD=<password>` in the editor, so the password stays out of your shell history:
 
    ```bash
-   sudo mkdir -p /etc/wso2-workflow-runtime
-   echo 'WORKFLOW_DB_PASSWORD=<password>' | sudo tee /etc/wso2-workflow-runtime/env
-   sudo chmod 600 /etc/wso2-workflow-runtime/env
+   sudo install -d -m 755 /etc/wso2-workflow-runtime
+   sudo install -m 600 /dev/null /etc/wso2-workflow-runtime/env
+   sudoedit /etc/wso2-workflow-runtime/env
    ```
 
 3. Install and start the unit:
@@ -85,6 +91,9 @@ The Linux zip includes `systemd/workflow-runtime.service`, written for `/opt/wso
    sudo systemctl enable --now workflow-runtime
    journalctl -u workflow-runtime -f
    ```
+
+   The unit runs without new privileges and sees the file system read-only, except `data/` and `logs/`. If
+   `runtime.toml` writes elsewhere, such as a `logFile` outside `logs/`, add that directory to `ReadWritePaths`.
 
 ## Files
 

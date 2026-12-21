@@ -30,7 +30,7 @@ components and are ignored by the engine.
 | Key | Default | Description |
 |---|---|---|
 | `frontend` | `7233` | gRPC port integrations connect to |
-| `frontendHttp` | `7243` | HTTP API port of the frontend |
+| `frontendHttp` | `7243` | HTTP API port of the frontend. Without `[engine.auth]` it accepts only the `Host` headers `localhost`, `127.0.0.1`, `[::1]` and the address it listens on (`broadcastAddress` when `bindAddress` is `0.0.0.0`), with the HTTP port ([Secure the engine](../secure-the-engine.md)) |
 | `internalFrontend` | `7236` | Frontend for the engine's own services |
 | `history` | `7234` | History service |
 | `matching` | `7235` | Matching service |

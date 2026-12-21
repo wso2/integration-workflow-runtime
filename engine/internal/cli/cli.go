@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -26,11 +26,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,6 +137,9 @@ func (c command) start(args []string) error {
 		}
 		return err
 	}
+	if err := noArguments(flags); err != nil {
+		return err
+	}
 	cfg, rt, err := loadConfig(*runtimeConfig, *configFile)
 	if err != nil {
 		return err
@@ -171,6 +176,7 @@ func (c command) startDev(args []string) error {
 		"and their membership ports 300 lower (6933-6936 and 6939 for 7233)")
 	dbFile := flags.String("db-file", "", "keep the data in this SQLite file; in memory and lost on exit when empty")
 	logLevel := flags.String("log-level", "warn", "debug, info, warn or error")
+	httpAPI := flags.Bool("http", false, "also serve Temporal's HTTP API on port+10, without authorization")
 	var namespaces serviceList
 	flags.Var(&namespaces, "namespace", "namespace to create besides default, repeatable")
 	if err := flags.Parse(args); err != nil {
@@ -179,7 +185,11 @@ func (c command) startDev(args []string) error {
 		}
 		return err
 	}
-	rt, err := runtimeconfig.Dev(runtimeconfig.DevOptions{IP: *ip, Port: *port, DBFile: *dbFile, LogLevel: *logLevel})
+	if err := noArguments(flags); err != nil {
+		return err
+	}
+	rt, err := runtimeconfig.Dev(runtimeconfig.DevOptions{IP: *ip, Port: *port, DBFile: *dbFile, LogLevel: *logLevel,
+		HTTP: *httpAPI})
 	if err != nil {
 		return err
 	}
@@ -188,14 +198,21 @@ func (c command) startDev(args []string) error {
 		if err := os.MkdirAll(filepath.Dir(*dbFile), 0o750); err != nil {
 			return fmt.Errorf("unable to create the directory of --db-file %s: %w", *dbFile, err)
 		}
+		if err := createPrivate(*dbFile); err != nil {
+			return fmt.Errorf("unable to create --db-file %s: %w", *dbFile, err)
+		}
 	}
 	names := append([]string{"default"}, namespaces...)
 	storage := "in memory"
 	if *dbFile != "" {
 		storage = "in " + *dbFile
 	}
-	_, _ = fmt.Fprintf(c.stderr, "Development engine on %s:%d (namespaces %s; data %s; no TLS or authorization)\n",
-		*ip, *port, strings.Join(names, ", "), storage)
+	_, _ = fmt.Fprintf(c.stderr, "Development engine on %s (namespaces %s; data %s; no TLS or authorization)\n",
+		net.JoinHostPort(*ip, strconv.Itoa(*port)), strings.Join(names, ", "), storage)
+	if *httpAPI {
+		_, _ = fmt.Fprintf(c.stderr, "HTTP API on port %d, without authorization: any web page you open can call it\n",
+			*port+10)
+	}
 	if addr := net.ParseIP(*ip); addr == nil || !addr.IsLoopback() {
 		_, _ = fmt.Fprintf(c.stderr, "WARNING: %s is not a loopback address, so anyone who can reach it can use this "+
 			"engine without authorization\n", *ip)
@@ -207,6 +224,28 @@ func (c command) startDev(args []string) error {
 		return nil
 	}
 	return c.serve(&rt.Temporal, rt, rt.Services, false, true, prepare)
+}
+
+// noArguments refuses arguments left after the flags: the flag package stops at the first one and would silently
+// ignore it and every flag after it, as in "--namespace a b --port 8233".
+func noArguments(flags *flag.FlagSet) error {
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q: every option is a -flag; repeat a flag for more values", flags.Arg(0))
+	}
+	return nil
+}
+
+// createPrivate creates an empty file readable by its owner only, before SQLite would create it with the umask's mode;
+// SQLite gives the WAL and shared-memory files the database file's mode. An existing file keeps its mode.
+func createPrivate(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // the path the user named
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // serve checks the security settings, runs prepare, and starts Temporal's services; explicit is a --service list.
@@ -239,6 +278,14 @@ func (c command) serve(cfg *config.Config, rt *runtimeconfig.Runtime, services [
 	if !authorization.IsNoopAuthorizer(authorizer) && !hasInternalFrontend(cfg) {
 		return errors.New("an authorizer needs the internal frontend; add services.internal-frontend to the configuration")
 	}
+	if authorization.IsNoopAuthorizer(authorizer) && rt != nil {
+		// Without authorization the HTTP API must not answer a DNS-rebinding page, as in dev mode with --http.
+		rt.LimitHTTPHosts()
+		if ip := net.ParseIP(cfg.Services["frontend"].RPC.BindOnIP); !rt.Dev && (ip == nil || !ip.IsLoopback()) {
+			logger.Warn("The engine has no authorization and listens on a non-loopback address; anyone who can reach " +
+				"it can use it")
+		}
+	}
 	claimMapper, err := newClaimMapper(cfg, rt, logger)
 	if err != nil {
 		return fmt.Errorf("unable to create the claim mapper: %w", err)
@@ -268,6 +315,8 @@ func (c command) serve(cfg *config.Config, rt *runtimeconfig.Runtime, services [
 	if rt != nil && rt.DynamicConfig != nil {
 		opts = append(opts, temporal.WithDynamicConfigClient(rt.DynamicConfig))
 	}
+	// The grace period covers the services' start, not the schema preparation before it.
+	logger.startGrace()
 	server, err := c.newServer(services, opts...)
 	if err != nil {
 		return fmt.Errorf("unable to create the server: %w", err)
@@ -280,6 +329,9 @@ func (c command) renderConfig(args []string) error {
 	flags.SetOutput(c.stderr)
 	runtimeConfig := flags.String("runtime-config", "", "the runtime's runtime.toml")
 	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if err := noArguments(flags); err != nil {
 		return err
 	}
 	if *runtimeConfig == "" {

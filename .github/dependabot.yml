@@ -23,6 +23,11 @@ updates:
     directory: /tools
     schedule:
       interval: monthly
+  # The image's pinned base digest (distribution/docker/Dockerfile).
+  - package-ecosystem: docker
+    directory: /distribution/docker
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

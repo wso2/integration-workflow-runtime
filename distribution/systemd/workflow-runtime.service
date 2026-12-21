@@ -15,6 +15,12 @@ ExecStart=/opt/wso2-workflow-runtime/bin/workflow-runtime start
 Restart=on-failure
 RestartSec=5
 LimitNOFILE=65536
+# The tree is root's; the service writes only data/ and logs/ (a "-" path may be missing).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=-/opt/wso2-workflow-runtime/data -/opt/wso2-workflow-runtime/logs
 
 [Install]
 WantedBy=multi-user.target
