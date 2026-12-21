@@ -475,8 +475,8 @@ go.temporal.io/auto-scaled-workers v0.2.1-1.32.0.158.0 h1:V2Gj+EWLO+rX2PbtOy4uLr
 go.temporal.io/auto-scaled-workers v0.2.1-1.32.0.158.0/go.mod h1:ZGNY7kCU0EZpXx02D81/jGXHbUcFcVIzzguJ/f8pvUQ=
 go.temporal.io/sdk v1.44.0 h1:suitPDukX74rW3/N1FqvEbZTZVJJsxMKhv0KMa/j7pU=
 go.temporal.io/sdk v1.44.0/go.mod h1:vkApR12F9/Y8OR+hkxe7WyXQFuCX6clhzqnAk6rzDAM=
-go.temporal.io/server v1.32.3 h1:1CZMR10ohfNMt0de1HLpNh3kX7DPd57WuxiXmFCa8Jg=
-go.temporal.io/server v1.32.3/go.mod h1:BXIGIz+p1uAOdGxNM0A55halOuaa8xRzAWtYLYq/IEI=
+go.temporal.io/server v1.32.4 h1:/1Q4q//t/BFK7JNplu6JTv8aX6gZuLO5R1AbFPDW8oc=
+go.temporal.io/server v1.32.4/go.mod h1:CiHKZCjnFnuAnShJ1vhCeH2xUGF7yfh4lSbIn3mz1vI=
 go.uber.org/atomic v1.5.0/go.mod h1:sABNBOSYdrvTF6hTgEIbc7YasKWGhgEQZyfxyTvoXHQ=
 go.uber.org/atomic v1.7.0/go.mod h1:fEN4uk6kAWBTFdckzkM89CLk9XfWZrxpCo0nPH17wJc=
 go.uber.org/atomic v1.11.0 h1:ZvwS0R+56ePWxUNi+Atn9dWONBPp/AUETXlHW0DxSjE=

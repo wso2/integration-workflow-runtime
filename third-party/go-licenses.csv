@@ -172,10 +172,10 @@ go.temporal.io/api,https://github.com/temporalio/api-go/blob/v1.63.5/LICENSE,MIT
 go.temporal.io/api/internal/protojson,https://github.com/temporalio/api-go/blob/v1.63.5/internal/protojson/LICENSE,BSD-3-Clause
 go.temporal.io/auto-scaled-workers/wci,https://github.com/temporalio/temporal-auto-scaled-workers/blob/v0.2.1-1.32.0.158.0/LICENSE,MIT
 go.temporal.io/sdk,https://github.com/temporalio/sdk-go/blob/v1.44.0/LICENSE,MIT
-go.temporal.io/server,https://github.com/temporalio/temporal/blob/v1.32.3/LICENSE,MIT
-go.temporal.io/server/common/persistence/sql/sqlplugin/sqlite,https://github.com/temporalio/temporal/blob/v1.32.3/common/persistence/sql/sqlplugin/sqlite/LICENSE,MIT
-go.temporal.io/server/common/persistence/visibility/store/query,https://github.com/temporalio/temporal/blob/v1.32.3/common/persistence/visibility/store/query/LICENSE,MIT
-go.temporal.io/server/schema/sqlite,https://github.com/temporalio/temporal/blob/v1.32.3/schema/sqlite/LICENSE,MIT
+go.temporal.io/server,https://github.com/temporalio/temporal/blob/v1.32.4/LICENSE,MIT
+go.temporal.io/server/common/persistence/sql/sqlplugin/sqlite,https://github.com/temporalio/temporal/blob/v1.32.4/common/persistence/sql/sqlplugin/sqlite/LICENSE,MIT
+go.temporal.io/server/common/persistence/visibility/store/query,https://github.com/temporalio/temporal/blob/v1.32.4/common/persistence/visibility/store/query/LICENSE,MIT
+go.temporal.io/server/schema/sqlite,https://github.com/temporalio/temporal/blob/v1.32.4/schema/sqlite/LICENSE,MIT
 go.uber.org/atomic,https://github.com/uber-go/atomic/blob/v1.11.0/LICENSE.txt,MIT
 go.uber.org/dig,https://github.com/uber-go/dig/blob/v1.19.0/LICENSE,MIT
 go.uber.org/fx,https://github.com/uber-go/fx/blob/v1.24.0/LICENSE,MIT
