@@ -79,6 +79,17 @@ var lockStatements = map[string][3]string{
 	"mysql/v8": {"SELECT GET_LOCK(?, 0)", "SELECT RELEASE_LOCK(?)", "SELECT IS_USED_LOCK(?)"},
 }
 
+// ownTablesQueries list the base tables a database's schema holds for itself, leaving out views and, on PostgreSQL,
+// tables an extension installed (PostGIS's spatial_ref_sys), which Temporal's ListTables would count.
+var ownTablesQueries = map[string]string{
+	"postgresql/v12": "SELECT c.relname FROM pg_catalog.pg_class c " +
+		"JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace " +
+		"WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d " +
+		"WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')",
+	"mysql/v8": "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND " +
+		"table_type = 'BASE TABLE'",
+}
+
 // lockHints tell an operator how to find and end the session holding the lock.
 var lockHints = map[string]string{
 	"postgresql/v12": "if no other node is preparing the schema, end that session with SELECT pg_terminate_backend(<id>)",
@@ -109,7 +120,6 @@ func schemaLockName(database string) string {
 type conn interface {
 	schema.DB
 	CreateDatabase(name string) error
-	ListTables() ([]string, error)
 }
 
 type opener func(cfg *config.SQL, logger log.Logger) (conn, error)
@@ -120,6 +130,8 @@ type session interface {
 	// lock waits until it holds the schema lock.
 	lock(logger log.Logger) error
 	unlock() error
+	// ownTables are the database's base tables, without views and extension tables.
+	ownTables() ([]string, error)
 }
 
 type sessionOpener func(cfg *config.SQL, logger log.Logger) (session, error)
@@ -217,9 +229,9 @@ func sqlStores(p config.Persistence) []store {
 	return stores
 }
 
-func prepareStore(db conn, s store, createErr error, logger log.Logger) error {
+func prepareStore(db session, s store, createErr error, logger log.Logger) error {
 	name := s.sql.DatabaseName
-	tables, err := db.ListTables()
+	tables, err := db.ownTables()
 	if err != nil {
 		if createErr != nil {
 			return errors.Join(fmt.Errorf("unable to create database %s: %w", name, createErr),
@@ -294,6 +306,7 @@ type singleSession struct {
 	release    func()
 	statements [3]string
 	hint       string
+	tablesSQL  string
 	// lockKey is the lock name of the session's database, and database its name.
 	lockKey, database string
 }
@@ -328,7 +341,8 @@ func openSession(cfg *config.SQL, logger log.Logger) (session, error) {
 	}
 	dir := schemaDirs[cfg.PluginName]
 	return &singleSession{Connection: c, db: db, release: release, statements: lockStatements[dir],
-		hint: lockHints[dir], lockKey: schemaLockName(cfg.DatabaseName), database: cfg.DatabaseName}, nil
+		hint: lockHints[dir], tablesSQL: ownTablesQueries[dir], lockKey: schemaLockName(cfg.DatabaseName),
+		database: cfg.DatabaseName}, nil
 }
 
 func (s *singleSession) Close() {
@@ -355,6 +369,11 @@ func (s *singleSession) lock(logger log.Logger) error {
 func (s *singleSession) unlock() error {
 	_, err := s.db.Exec(s.statements[1], s.lockKey)
 	return err
+}
+
+func (s *singleSession) ownTables() ([]string, error) {
+	var tables []string
+	return tables, s.db.Select(&tables, s.tablesSQL)
 }
 
 // lockWait is one wait for a schema lock: how to try for it, who holds it, and what to tell the operator.

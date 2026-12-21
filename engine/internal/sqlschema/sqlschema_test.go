@@ -34,9 +34,11 @@ import (
 )
 
 type fakeConn struct {
-	name      string
-	version   string
-	tables    []string
+	name    string
+	version string
+	tables  []string
+	// foreign are tables a database lists that are not its own: views and extension tables.
+	foreign   []string
 	execs     []string
 	created   []string
 	closed    bool
@@ -126,7 +128,10 @@ func (f *fakeConn) CreateDatabase(name string) error {
 	return f.createErr
 }
 
-func (f *fakeConn) ListTables() ([]string, error) { return f.tables, f.listErr }
+func (f *fakeConn) ownTables() ([]string, error) {
+	return slices.DeleteFunc(slices.Clone(f.tables), func(t string) bool { return slices.Contains(f.foreign, t) }),
+		f.listErr
+}
 
 type fakeServer struct {
 	conns    map[string]*fakeConn
@@ -331,6 +336,18 @@ func TestPrepareRefusesAnUnversionedDatabaseWithTables(t *testing.T) {
 	if got := otherTables([]string{"f", versionTable, "e", "d", "c", "b", "a", historyTable}); !slices.Equal(got,
 		[]string{"a", "b", "c", "d", "e", "..."}) {
 		t.Errorf("otherTables = %q", got)
+	}
+}
+
+func TestPrepareSetsUpADatabaseHoldingOnlyViewsAndExtensionTables(t *testing.T) {
+	s := newFakeServer()
+	extras := []string{"pg_stat_statements", "spatial_ref_sys", "geometry_columns"}
+	s.conns["temporal"].tables, s.conns["temporal"].foreign = slices.Clone(extras), extras
+	if err := s.prepare(persistence("postgres12")); err != nil {
+		t.Fatalf("prepare = %v", err)
+	}
+	if main := s.conns["temporal"]; main.version != pgschema.Version {
+		t.Fatalf("version = %q, want the schema set up", main.version)
 	}
 }
 
