@@ -1,7 +1,7 @@
 WSO2 Workflow Runtime
-Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 
-This product includes software developed by WSO2 LLC. (http://www.wso2.com) under the Apache License 2.0.
+This product includes software developed by Choreo Labs LLC. (https://choreolabs.com) under the Apache License 2.0.
 
 This product includes Temporal (https://github.com/temporalio/temporal), licensed under the MIT License:
 Copyright (c) 2025 Temporal Technologies Inc.

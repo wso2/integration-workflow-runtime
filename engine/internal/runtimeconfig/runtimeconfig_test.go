@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -81,5 +81,31 @@ func TestRenderHidesPasswordsWithoutChangingTheConfiguration(t *testing.T) {
 		if cfg.Persistence.DataStores[store].SQL.Password != "s3cret" {
 			t.Fatal("Render changed the configuration it was given")
 		}
+	}
+}
+
+func TestManageSchemaDefaultsToOn(t *testing.T) {
+	for toml, want := range map[string]bool{
+		"[database]\ntype = \"postgresql\"\nhost = \"db\"\n":                       true,
+		"[database]\ntype = \"postgresql\"\nhost = \"db\"\nmanageSchema = false\n": false,
+		"[database]\ntype = \"sqlite\"\ninMemory = true\n":                         true,
+	} {
+		rt, err := parse([]byte(toml), noEnv)
+		if err != nil {
+			t.Fatalf("parse(%q): %v", toml, err)
+		}
+		if rt.ManageSchema != want {
+			t.Errorf("parse(%q).ManageSchema = %v, want %v", toml, rt.ManageSchema, want)
+		}
+	}
+}
+
+func TestDatabaseNamesTheEngineCannotCreate(t *testing.T) {
+	bad := "[database]\ntype = \"mysql\"\nhost = \"db\"\nname = \"temporal-main\"\n"
+	if _, err := parse([]byte(bad), noEnv); err == nil || !strings.Contains(err.Error(), "database.name \"temporal-main\"") {
+		t.Fatalf("parse = %v, want the database name refused", err)
+	}
+	if _, err := parse([]byte(bad+"manageSchema = false\n"), noEnv); err != nil {
+		t.Fatalf("parse with manageSchema = false: %v, want the name accepted", err)
 	}
 }
