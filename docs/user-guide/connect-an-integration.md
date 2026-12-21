@@ -12,13 +12,12 @@ An integration that uses the `ballerina/workflow` module connects to the runtime
 ## Before you start
 
 - The namespace exists, with the `WorkflowKind` search attribute `ballerina/workflow` uses. Create both once with
-  the Temporal CLI (an `admin` token is needed when auth is on):
+  `workflow-cli` (an `admin` token is needed when auth is on;
+  [Manage the engine with workflow-cli](manage-with-workflow-cli.md)):
 
   ```bash
-  read -rsp 'Admin token: ' TEMPORAL_API_KEY && export TEMPORAL_API_KEY   # not shown, not in history or ps
-  export TEMPORAL_ADDRESS=engine.example.com:7233 TEMPORAL_TLS_SERVER_CA_CERT_PATH=ca.pem
-  temporal operator namespace create --namespace orders --retention 720h
-  temporal operator search-attribute create --namespace orders --name WorkflowKind --type Keyword
+  workflow-cli operator namespace create --namespace orders \
+    --address engine.example.com:7233 --tls-ca-path ca.pem --api-key-file admin.token
   ```
 
   The integration registers `WorkflowKind` itself when it is missing, but its first workflow can then be refused for

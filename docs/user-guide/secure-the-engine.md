@@ -10,12 +10,6 @@ A production engine needs two things: TLS on its frontend (port 7233), and token
 every call. Without `[engine.auth]` the engine refuses to start; `--allow-no-auth` exists for development on your
 own machine only.
 
-Without authorization, the frontend's HTTP API (`frontendHttp`, 7243) answers only requests whose `Host` header is
-`localhost`, `127.0.0.1`, `[::1]` or the address it listens on (`broadcastAddress` when `bindAddress` is `0.0.0.0`),
-with the HTTP port. Any other `Host` gets `403 Forbidden`, so a web page that rebinds its own DNS name to the engine
-cannot read it. A call through another name, such as `http://engine.internal:7243`, is refused too: use one of those
-addresses, or turn on `[engine.auth]`.
-
 ## The permission model
 
 The runtime stores no users, groups or roles. Your identity provider owns them and puts them in the tokens it
@@ -144,12 +138,15 @@ named by `subjectClaim`).
 
 ## Check it
 
-With the Temporal CLI and a token from your provider:
+With `workflow-cli` and a token from your provider saved in a file only you can read:
 
 ```bash
-read -rsp 'Token: ' TEMPORAL_API_KEY && export TEMPORAL_API_KEY   # not shown, not in history or ps
-temporal operator namespace list --address engine.example.com:7233 --tls-ca-path ca.pem
+workflow-cli operator namespace list --address engine.example.com:7233 \
+  --tls-ca-path ca.pem --api-key-file ~/.config/wso2-workflow/admin.token
 ```
+
+Don't pass the token itself with `--api-key`: shell history and process listings can show it. To save the connection
+in a profile instead, see [Manage the engine with workflow-cli](manage-with-workflow-cli.md#connect-to-the-engine).
 
 A token that maps to no role gets `Request unauthorized`; the engine log says why (expired, wrong issuer, unknown
 key, no matching group).
