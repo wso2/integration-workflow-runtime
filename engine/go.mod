@@ -1,8 +1,6 @@
 module github.com/wso2/integration-workflow-runtime/engine
 
-go 1.26.11
-
-toolchain go1.26.12
+go 1.26.12
 
 require (
 	github.com/go-sql-driver/mysql v1.10.1
@@ -13,7 +11,7 @@ require (
 	github.com/knadh/koanf/parsers/toml/v2 v2.2.2
 	github.com/knadh/koanf/providers/confmap v1.0.1
 	github.com/knadh/koanf/v2 v2.4.1
-	go.temporal.io/server v1.32.3
+	go.temporal.io/server v1.32.4
 	gopkg.in/yaml.v3 v3.0.1
 )
 
