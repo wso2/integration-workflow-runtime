@@ -23,7 +23,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: engine/go.mod
-          cache-dependency-path: engine/go.sum
+          cache-dependency-path: |
+            cli/go.sum
+            engine/go.sum
       - name: Inventory is up to date
         run: make licenses && git diff --exit-code third-party/go-licenses.csv
       - name: No forbidden, restricted or unknown licenses
