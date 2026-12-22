@@ -32,6 +32,8 @@ import (
 	commonpb "go.temporal.io/api/common/v1"
 	taskqueuepb "go.temporal.io/api/taskqueue/v1"
 	"go.temporal.io/api/workflowservice/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/wso2/integration-workflow-runtime/cli/internal/clientconfig"
 )
@@ -55,12 +57,29 @@ func devEngine(t *testing.T) string {
 	address := fmt.Sprintf("127.0.0.1:%d", port)
 	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline); time.Sleep(time.Second) {
 		if code, out, _ := realCLI(t, "operator", "cluster", "health", "--address", address); code == 0 &&
-			strings.Contains(out, "SERVING") {
+			strings.Contains(out, "SERVING") && historyReady(t, address) {
 			return address
 		}
 	}
 	t.Fatalf("the development engine did not report SERVING:\n%s", log.String())
 	return ""
+}
+
+// historyReady reports whether a run lookup reaches a history host: the frontend reports SERVING before shards are
+// owned, and calls that need history fail with "Not enough hosts to serve the request" until then.
+func historyReady(t *testing.T, address string) bool {
+	t.Helper()
+	conn, err := dial(clientconfig.Settings{Address: address})
+	if err != nil {
+		return false
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err = workflowservice.NewWorkflowServiceClient(conn).DescribeWorkflowExecution(ctx,
+		&workflowservice.DescribeWorkflowExecutionRequest{Namespace: "default",
+			Execution: &commonpb.WorkflowExecution{WorkflowId: "readiness-probe"}})
+	return status.Code(err) == codes.NotFound
 }
 
 // freePorts finds a frontend port whose service ports (+1 to +10) and membership ports (-300) are free.
