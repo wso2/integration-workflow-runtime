@@ -53,13 +53,28 @@ func TestCreatedFilesAreOwnerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	sid, _ := user.User.Sid.String()
+	trustee := sddlTrustee(t, sid)
 	for _, path := range []string{key, list, record} {
 		got := daclOf(t, path)
-		if !strings.HasPrefix(got, "D:P") || strings.Count(got, "(A;") != 2 || !strings.Contains(got, ";;;"+sid+")") ||
+		if !strings.HasPrefix(got, "D:P") || strings.Count(got, "(A;") != 2 || !strings.Contains(got, ";;;"+trustee+")") ||
 			!strings.Contains(got, ";;;SY)") {
 			t.Errorf("%s has ACL %s; want a protected ACL for %s and SYSTEM only", path, got, sid)
 		}
 	}
+}
+
+// sddlTrustee returns how SDDL writes a SID: well-known accounts get an alias, such as LA for the built-in Administrator.
+func sddlTrustee(t *testing.T, sid string) string {
+	t.Helper()
+	in, _ := syscall.UTF16PtrFromString("D:(A;;FA;;;" + sid + ")")
+	var sd uintptr
+	if r, _, err := procConvertStringSDToSD.Call(uintptr(unsafe.Pointer(in)), sddlRevision1,
+		uintptr(unsafe.Pointer(&sd)), 0); r == 0 {
+		t.Fatalf("ConvertStringSecurityDescriptorToSecurityDescriptor = %v", err)
+	}
+	defer procLocalFree.Call(sd) //nolint:errcheck // test cleanup
+	text := sdString(t, sd)
+	return strings.TrimSuffix(text[strings.LastIndex(text, ";")+1:], ")")
 }
 
 func daclOf(t *testing.T, path string) string {
@@ -71,6 +86,11 @@ func daclOf(t *testing.T, path string) string {
 		t.Fatalf("GetNamedSecurityInfo(%s) = %v", path, syscall.Errno(r))
 	}
 	defer procLocalFree.Call(sd) //nolint:errcheck // test cleanup
+	return sdString(t, sd)
+}
+
+func sdString(t *testing.T, sd uintptr) string {
+	t.Helper()
 	var text *uint16
 	if r, _, err := procConvertSDToString.Call(sd, sddlRevision1, daclSecurityInformation,
 		uintptr(unsafe.Pointer(&text)), 0); r == 0 {
